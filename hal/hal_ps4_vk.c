@@ -439,11 +439,60 @@ static void fill_hal_input_state(HalInput *out, int dx, int dy) {
     if (g_vk_down[0x24]) out->keys[0xC7] = 0x80u; /* DIK_HOME: DK2 Zoom In (D-Pad Up) */
     if (g_vk_down[0x23]) out->keys[0xCF] = 0x80u; /* DIK_END: DK2 Zoom Out (D-Pad Down) */
     if (g_vk_down[0x2E]) out->keys[0xD3] = 0x80u; /* DIK_DELETE: DK2 Rotate Left (L1 / D-Pad Left) */
-    if (g_vk_down[0x22]) out->keys[0xD1] = 0x80u; /* DIK_NEXT (PgDn): DK2 Rotate Right (R1 / D-Pad Right) */
+    if (g_vk_down[0x21]) out->keys[0xC9] = 0x80u; /* DIK_PRIOR (PgUp): Depth Up (L1) */
+    if (g_vk_down[0x22]) out->keys[0xD1] = 0x80u; /* DIK_NEXT  (PgDn): Depth Down (R1) */
     if (g_vk_down['H'])  out->keys[0x23] = 0x80u; /* DIK_H: Zoom to Dungeon Heart (Square) */
     if (g_vk_down[0x70]) out->keys[0x3B] = 0x80u; /* DIK_F1: Reset Camera Isometric (Triangle) */
     if (g_vk_down[0x10]) out->keys[0x2A] = 0x80u; /* DIK_LSHIFT (R2) */
     if (g_vk_down[0x11]) out->keys[0x1D] = 0x80u; /* DIK_LCONTROL (L2) */
+}
+
+/* Analog stick potentiometer glitch filter (ported from Atlantis_JVP_PS4/ps4/pad.c):
+ * Suppresses worn DualShock 4 potentiometer dropouts that jump from one direction
+ * to the opposite (or briefly dip through center into the opposite direction).
+ * Normal reversals resting in deadzone >= 40 ms are instant; direct jumps require
+ * 90 ms of sustained opposite input across distinct pad reports. */
+static int ps4_axis_deadzone(int raw) {
+    int value = raw - 128;
+    if (abs(value) < 24) return 0;
+    return value > 0 ? (value - 23) : (value + 23);
+}
+
+typedef struct Ps4StickAxis {
+    int      accepted;
+    int      pending;
+    uint64_t timestamp;
+    uint32_t pending_since;
+    uint32_t zero_since;
+} Ps4StickAxis;
+
+static Ps4StickAxis g_stick_lx, g_stick_ly, g_stick_rx, g_stick_ry;
+
+static int ps4_filter_axis(Ps4StickAxis *state, int raw, uint64_t timestamp, uint32_t now) {
+    int value = ps4_axis_deadzone(raw);
+    if (value == 0) {
+        state->pending = 0;
+        state->pending_since = 0;
+        if (!state->zero_since) state->zero_since = now;
+        if ((uint32_t)(now - state->zero_since) >= 40u) state->accepted = 0;
+        return 0;
+    }
+    state->zero_since = 0;
+    if (abs(state->accepted) >= 15 && ((value > 0) != (state->accepted > 0))) {
+        int sign = (value > 0) ? 1 : -1;
+        if (state->pending != sign) {
+            state->pending = sign;
+            state->timestamp = timestamp;
+            state->pending_since = now;
+            return 0;
+        }
+        if (state->timestamp == timestamp || (uint32_t)(now - state->pending_since) < 90u) {
+            return 0;
+        }
+    }
+    state->pending = 0;
+    state->accepted = value;
+    return value;
 }
 
 static int g_pending_di_dx = 0;
@@ -500,21 +549,28 @@ void hal_poll_input(HalInput *out) {
     }
     if (r2_held) g_mouse_mk |= 0x0004u; else g_mouse_mk &= ~0x0004u;
 
-    /* Left Stick -> Virtual Mouse Cursor + DirectInput relative deltas */
+    /* Right Stick (filtered) -> Virtual Mouse Cursor + DirectInput relative deltas */
     static float g_sub_dx = 0.0f, g_sub_dy = 0.0f;
     int dx = 0, dy = 0;
+    if (!ok) {
+        memset(&g_stick_lx, 0, sizeof(g_stick_lx));
+        memset(&g_stick_ly, 0, sizeof(g_stick_ly));
+        memset(&g_stick_rx, 0, sizeof(g_stick_rx));
+        memset(&g_stick_ry, 0, sizeof(g_stick_ry));
+    }
     if (ok) {
-        int lx = (int)pad.leftStick.x - 128;
-        int ly = (int)pad.leftStick.y - 128;
-        const int dead = 18;
+        int rx = ps4_filter_axis(&g_stick_rx, pad.rightStick.x, pad.timestamp, now);
+        int ry = ps4_filter_axis(&g_stick_ry, pad.rightStick.y, pad.timestamp, now);
         float fx = 0.0f, fy = 0.0f;
-        if (abs(lx) > dead) {
-            float n = (float)(abs(lx) - dead) / (float)(128 - dead);
-            fx = (lx < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
+        if (rx != 0) {
+            float n = (float)abs(rx) / 105.0f;
+            if (n > 1.0f) n = 1.0f;
+            fx = (rx < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
         }
-        if (abs(ly) > dead) {
-            float n = (float)(abs(ly) - dead) / (float)(128 - dead);
-            fy = (ly < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
+        if (ry != 0) {
+            float n = (float)abs(ry) / 105.0f;
+            if (n > 1.0f) n = 1.0f;
+            fy = (ry < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
         }
         if (fx != 0.0f || fy != 0.0f) {
             static const float speed_tbl[3] = { 0.65f, 1.00f, 1.45f };
@@ -573,15 +629,15 @@ void hal_poll_input(HalInput *out) {
         recomp_post_win32_msg(0, curr_o ? 0x0204u : 0x0205u, g_mouse_mk, lp);
     }
 
-    /* Right Stick -> Arrow Keys (Camera Pan) */
+    /* Left Stick (filtered) AND D-Pad -> Arrow Keys (Camera Pan while keeping cursor in place) */
     uint32_t dir_mask = 0;
     if (ok) {
-        int rx = (int)pad.rightStick.x - 128;
-        int ry = (int)pad.rightStick.y - 128;
-        if (rx < -45) dir_mask |= 1u;
-        if (ry < -45) dir_mask |= 2u;
-        if (rx >  45) dir_mask |= 4u;
-        if (ry >  45) dir_mask |= 8u;
+        int lx = ps4_filter_axis(&g_stick_lx, pad.leftStick.x, pad.timestamp, now);
+        int ly = ps4_filter_axis(&g_stick_ly, pad.leftStick.y, pad.timestamp, now);
+        if (lx < -20 || (b & ORBIS_PAD_BUTTON_LEFT))  dir_mask |= 1u;
+        if (ly < -20 || (b & ORBIS_PAD_BUTTON_UP))    dir_mask |= 2u;
+        if (lx >  20 || (b & ORBIS_PAD_BUTTON_RIGHT)) dir_mask |= 4u;
+        if (ly >  20 || (b & ORBIS_PAD_BUTTON_DOWN))  dir_mask |= 8u;
     }
     edge_vk_char(g_prev_dir_mask, dir_mask, 1u, 0x25u, 0);
     edge_vk_char(g_prev_dir_mask, dir_mask, 2u, 0x26u, 0);
@@ -589,18 +645,9 @@ void hal_poll_input(HalInput *out) {
     edge_vk_char(g_prev_dir_mask, dir_mask, 8u, 0x28u, 0);
     g_prev_dir_mask = dir_mask;
 
-    /* D-Pad Up/Down -> Camera Zoom In/Out (Home/End), D-Pad Left/Right & L1/R1 -> Rotate Camera (Del/PgDn) */
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_UP,   0x24u, 0);
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_DOWN, 0x23u, 0);
-    {
-        static uint32_t s_prev_rot = 0;
-        uint32_t rot = 0;
-        if ((b & ORBIS_PAD_BUTTON_LEFT)  || (b & ORBIS_PAD_BUTTON_L1)) rot |= 1u;
-        if ((b & ORBIS_PAD_BUTTON_RIGHT) || (b & ORBIS_PAD_BUTTON_R1)) rot |= 2u;
-        edge_vk_char(s_prev_rot, rot, 1u, 0x2Eu, 0);
-        edge_vk_char(s_prev_rot, rot, 2u, 0x22u, 0);
-        s_prev_rot = rot;
-    }
+    /* L1 / R1 -> Depth Level Up / Down (PgUp / PgDn) */
+    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_L1, 0x21u, 0); /* VK_PRIOR (PgUp) */
+    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_R1, 0x22u, 0); /* VK_NEXT  (PgDn) */
 
     /* DK2 Hotkeys */
     edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_SQUARE,    'H',  'h');

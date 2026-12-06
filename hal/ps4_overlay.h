@@ -8,7 +8,7 @@
 static int      g_ovl_open = 0;
 static int      g_ovl_kbd_open = 0;
 static int      g_ovl_cursor = 0;
-static int      g_ovl_aspect_43 = 1;       /* 1 = 4:3 Pillarbox (menus), 0 = 16:9 Stretch */
+static int      g_ovl_aspect_43 = 0;       /* 0 = 16:9 Wide (default), 1 = 4:3 Pillarbox */
 static int      g_ovl_widescreen_game = 1; /* 1 = True 16:9 (1280x720) in gameplay, 0 = 800x600 */
 static int      g_ovl_cursor_speed = 1;    /* 0 = Slow, 1 = Normal, 2 = Fast */
 

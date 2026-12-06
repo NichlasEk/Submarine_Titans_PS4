@@ -144,15 +144,15 @@ def make_pic1(path: Path, with_controls: bool = True):
         draw.text((132, 318), "DUALSHOCK 4 · TACTICAL RTS CONTROLS", fill=(90, 245, 255), font=f_hdr)
         draw.line([(132, 362), (824, 362)], fill=(28, 130, 165), width=2)
         controls = [
-            ("Left Stick", "Move Tactical Cursor"),
-            ("Right Stick", "Scroll Ocean Map"),
+            ("Left Stick / D-Pad", "Scroll Ocean Map"),
+            ("Right Stick", "Move Tactical Cursor"),
             ("Cross (X)", "Left Click · Select / Confirm"),
             ("Circle (O)", "Right Click · Move / Attack / Cancel"),
-            ("Square", "Hold Shift · Multi-Select / Queue"),
-            ("Triangle", "Center Camera / Toggle Mute (Installer)"),
+            ("L2 / R2", "Precision Cursor · Shift / Multi-Select"),
             ("L1 / R1", "Change Depth Level (5 Ocean Layers)"),
-            ("L2 / R2", "Fine Cursor Speed / Box Select"),
-            ("D-Pad", "Quick Scroll / Group Hotkeys"),
+            ("Tap L3", "PS4 Virtual Keyboard (Names / Saves)"),
+            ("L3 + R3", "Submarine Titans PS4 Menu (16:9 / Speed)"),
+            ("Triangle", "Toggle Music Mute (Installer)"),
             ("Options", "Game Menu / Pause (ESC)"),
         ]
         y = 392

@@ -25,8 +25,8 @@ Native static x86-32 recompilation and **EutherPort** zero-copyright PS4 install
 
 | Input | Action |
 |---|---|
-| **Left Stick** | Move tactical cursor |
-| **Right Stick** | Scroll ocean map (arrow keys) |
+| **Right Stick** | Move tactical cursor |
+| **Left Stick / D-Pad** | Scroll ocean map (arrow keys) |
 | **Cross (✕)** | Left click / Select / Confirm |
 | **Circle (○)** | Right click / Move / Attack / Cancel |
 | **L2 (Hold)** | Precision slow cursor / Ctrl |

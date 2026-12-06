@@ -573,6 +573,51 @@ static const RecompDispatchEntry *g_disp_cache[65536];
 
 void recomp_call(RecompCpu *cpu, uint32_t addr) {
     if (__builtin_expect(cpu->halted, 0)) return;
+
+    /* Submarine Titans True 16:9 Widescreen hook (must run BEFORE g_disp_cache fast path!):
+     * 1) Entering gameplay (fn_00571896): set 0x00807d18 = 2 (Mode 2) + Mode 2 viewport h = 658.
+     * 2) Mode switcher (fn_0040156e): sync 0x00807d18 and Mode 2 viewport h = 658.
+     * 3) Surface/display init (fn_006badf0): rewrite Mode 2 height 1024 -> 720 (exact 16:9!). */
+    if (__builtin_expect(addr == 0x006badf0u || addr == 0x00571896u || addr == 0x0040156eu, 0)) {
+#ifdef __PS4__
+        extern int hal_ps4_widescreen_enabled(void);
+        int want_wide = hal_ps4_widescreen_enabled();
+#else
+        int want_wide = (getenv("ST_NO_WIDESCREEN") == NULL);
+#endif
+        if (addr == 0x00571896u) {
+            mem_w8(cpu, 0x00807d18u, want_wide ? 2u : 0u);
+            if (want_wide) mem_w32(cpu, 0x00807f64u, 658u);
+        } else if (addr == 0x0040156eu) {
+            uint32_t ret_va = mem_r32(cpu, cpu->esp);
+            mem_w8(cpu, 0x00807d18u, want_wide ? 2u : 0u);
+            if (want_wide) mem_w32(cpu, 0x00807f64u, 658u);
+            if (ret_va == 0x005718d2u) {
+                mem_w32(cpu, cpu->esp + 4u, want_wide ? 2u : 0u);
+            }
+        } else if (addr == 0x006badf0u && want_wide) {
+            uint32_t w1 = mem_r32(cpu, cpu->esp + 12u);
+            uint32_t h1 = mem_r32(cpu, cpu->esp + 16u);
+            if (w1 == 1280u && h1 == 1024u) {
+                mem_w32(cpu, cpu->esp + 16u, 720u);
+                if (mem_r32(cpu, cpu->esp + 28u) == 1024u) {
+                    mem_w32(cpu, cpu->esp + 28u, 720u);
+                }
+                if (mem_r32(cpu, 0x00807100u) == 1280u && mem_r32(cpu, 0x00807104u) == 1024u) {
+                    mem_w32(cpu, 0x00807104u, 720u);
+                }
+                mem_w32(cpu, 0x00807f64u, 658u);
+                fprintf(stderr, "[st-widescreen] Mode 2 (1280x1024) -> True 16:9 (1280x720)\n");
+#ifdef __PS4__
+                {
+                    extern void ps4_trace(const char *msg);
+                    ps4_trace("[st-widescreen] Mode 2 (1280x1024) -> True 16:9 (1280x720)");
+                }
+#endif
+            }
+        }
+    }
+
     if (__builtin_expect(addr < 0x01000000u && g_trace_calls == 0 && cpu->esp >= 0x01000000u, 1)) {
         cpu->call_count++;
         uint32_t h = (addr ^ (addr >> 13)) & 0xFFFFu;
@@ -724,37 +769,6 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
             s_dlm_fn[idx](cpu);
             pthread_mutex_unlock(&s_dlm_mtx);
             return;
-        }
-    }
-
-    /* Submarine Titans True 16:9 Widescreen hook:
-     * 1) When entering gameplay (fn_0040156e called from 0x005718d2), if 16:9 mode is
-     *    enabled (default ON on PS4, toggleable in L3+R3 menu), switch to Mode 2.
-     * 2) When Mode 2 (1280x1024) hits fn_006badf0, rewrite height 1024 -> 720 (exact 16:9!). */
-    if (addr == 0x0040156eu && mem_r32(cpu, cpu->esp) == 0x005718d2u) {
-#ifdef __PS4__
-        extern int hal_ps4_widescreen_enabled(void);
-        if (hal_ps4_widescreen_enabled()) {
-            mem_w32(cpu, cpu->esp + 4u, 2u);
-        }
-#else
-        if (!getenv("ST_NO_WIDESCREEN")) {
-            mem_w32(cpu, cpu->esp + 4u, 2u);
-        }
-#endif
-    }
-    if (addr == 0x006badf0u) {
-        uint32_t w1 = mem_r32(cpu, cpu->esp + 12u);
-        uint32_t h1 = mem_r32(cpu, cpu->esp + 16u);
-        if (w1 == 1280u && h1 == 1024u) {
-            mem_w32(cpu, cpu->esp + 16u, 720u);
-            if (mem_r32(cpu, cpu->esp + 28u) == 1024u) {
-                mem_w32(cpu, cpu->esp + 28u, 720u);
-            }
-            if (mem_r32(cpu, 0x00807100u) == 1280u && mem_r32(cpu, 0x00807104u) == 1024u) {
-                mem_w32(cpu, 0x00807104u, 720u);
-            }
-            fprintf(stderr, "[st-widescreen] Mode 2 (1280x1024) -> True 16:9 (1280x720)\n");
         }
     }
 
