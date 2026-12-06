@@ -4,6 +4,17 @@ Native static x86-32 recompilation and **EutherPort** zero-copyright PS4 install
 
 > **Zero-Copyright Policy:** This repository and installer PKG contain **0 bytes** of copyrighted game code, binaries (`ST.exe`, `ST_String.dll`, `binkw32.dll`), lifted `chunk_*.c`/`dispatch.c`, or game assets (`.bin`/`.cue`, `.DKD`/`.DKX`, `.BIK`/`.AVI`). Players supply their own legally owned *Submarine Titans* CD-ROM image.
 
+## Download (PS4 Installer PKG)
+
+- **Latest Release (`v1.0.0`):** [Download `IV0000-EPRT00006_00-SUBTITANINST0001.pkg` (35 MB)](https://github.com/NichlasEk/Submarine_Titans_PS4/releases/tag/v1.0.0)
+- Install the PKG on a jailbroken PS4 (GoldHEN), launch **Submarine Titans Installer**, open the displayed LAN URL in a browser on your PC/phone, and select your legally owned *Submarine Titans* `.bin` or `.iso` CD image. The browser compiles `ST.exe` natively via WebAssembly and pushes the finished game PKG (`SUBT00001`) straight to your PS4.
+
+## Screenshots (PS4 / shadPS4)
+
+| EutherPort PS4 Installer (`EPRT00006`) | Submarine Titans on PS4 (`SUBT00001`) |
+|---|---|
+| ![EutherPort PS4 Installer](assets/shot_installer_ps4.png) | ![Submarine Titans on PS4](assets/shot_title_ps4.png) |
+
 ## Architecture & Highlights
 
 - **Pure-Python & Pure-JS CD-ROM / PQSetup Extractor (`tools/extract_game.py`, `eutherport/installer/iso_st.js`)**:
