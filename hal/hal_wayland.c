@@ -71,14 +71,14 @@ static uint8_t sdl_scancode_to_dik(SDL_Scancode sc) {
         case SDL_SCANCODE_9: return 0x0A; case SDL_SCANCODE_0: return 0x0B;
         case SDL_SCANCODE_MINUS: return 0x0C; case SDL_SCANCODE_EQUALS: return 0x0D;
         case SDL_SCANCODE_BACKSPACE: return 0x0E; case SDL_SCANCODE_TAB: return 0x0F;
-        case SDL_SCANCODE_Q: return 0x10; case SDL_SCANCODE_W: return 0x11;
+        case SDL_SCANCODE_Q: return 0x10; case SDL_SCANCODE_W: return 0xC8; /* WASD -> Arrow keys */
         case SDL_SCANCODE_E: return 0x12; case SDL_SCANCODE_R: return 0x13;
         case SDL_SCANCODE_T: return 0x14; case SDL_SCANCODE_Y: return 0x15;
         case SDL_SCANCODE_U: return 0x16; case SDL_SCANCODE_I: return 0x17;
         case SDL_SCANCODE_O: return 0x18; case SDL_SCANCODE_P: return 0x19;
         case SDL_SCANCODE_RETURN: return 0x1C; case SDL_SCANCODE_LCTRL: return 0x1D;
-        case SDL_SCANCODE_A: return 0x1E; case SDL_SCANCODE_S: return 0x1F;
-        case SDL_SCANCODE_D: return 0x20; case SDL_SCANCODE_F: return 0x21;
+        case SDL_SCANCODE_A: return 0xCB; case SDL_SCANCODE_S: return 0xD0;
+        case SDL_SCANCODE_D: return 0xCD; case SDL_SCANCODE_F: return 0x21;
         case SDL_SCANCODE_G: return 0x22; case SDL_SCANCODE_H: return 0x23;
         case SDL_SCANCODE_J: return 0x24; case SDL_SCANCODE_K: return 0x25;
         case SDL_SCANCODE_L: return 0x26; case SDL_SCANCODE_LSHIFT: return 0x2A;
@@ -103,6 +103,11 @@ static uint8_t sdl_scancode_to_dik(SDL_Scancode sc) {
 }
 
 static uint32_t sdl_scancode_to_vk(SDL_Scancode sc) {
+    /* Map WASD -> Arrow keys for RTS camera scrolling on Linux */
+    if (sc == SDL_SCANCODE_W) return 0x26; /* VK_UP */
+    if (sc == SDL_SCANCODE_A) return 0x25; /* VK_LEFT */
+    if (sc == SDL_SCANCODE_S) return 0x28; /* VK_DOWN */
+    if (sc == SDL_SCANCODE_D) return 0x27; /* VK_RIGHT */
     if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return 'A' + (uint32_t)(sc - SDL_SCANCODE_A);
     if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return '1' + (uint32_t)(sc - SDL_SCANCODE_1);
     if (sc == SDL_SCANCODE_0) return '0';
@@ -244,8 +249,16 @@ int hal_init(int width, int height, const char *title, int headless, const char 
         fprintf(stderr, "[hal-wayland] SDL_CreateWindow failed: %s\n", SDL_GetError());
         return -1;
     }
-    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    /* Wayland compositor already guarantees tear-free presentation; avoid
+     * SDL_RENDERER_PRESENTVSYNC blocking the main CPU thread for 16 ms. */
+    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
+    if (g_ren) {
+        SDL_RendererInfo ri;
+        if (SDL_GetRendererInfo(g_ren, &ri) == 0) {
+            fprintf(stderr, "[hal-wayland] Active SDL renderer: %s (flags=0x%x)\n", ri.name, ri.flags);
+        }
+    }
 
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
         if (SDL_IsGameController(i)) {
@@ -467,22 +480,6 @@ static void pump_sdl_events(void) {
 
 void hal_poll_input(HalInput *out) {
     pump_sdl_events();
-    if (getenv("ST_TEST_MOVE")) {
-        if (g_frame_count == 20) { g_mouse_dx += 150; g_mouse_dy += 80; }
-    }
-    if (getenv("ST_TEST_CLICK")) {
-        if (g_frame_count >= 15 && g_frame_count <= 22) {
-            g_mouse_btn[0] = 0x80u;
-            g_dik_state[0x39] = 0x80u; /* DIK_SPACE */
-            g_vk_state[0x20] = 1;
-        } else if (g_frame_count == 23) {
-            g_mouse_btn[0] = 0;
-            g_dik_state[0x39] = 0;
-            g_vk_state[0x20] = 0;
-        }
-        if (g_frame_count == 35) { g_mouse_dx += 120; g_mouse_dy += 60; }
-        if (g_frame_count == 45) { g_mouse_dx -= 80;  g_mouse_dy -= 40; }
-    }
     if (!out) return;
     memcpy(out->keys, g_dik_state, sizeof(out->keys));
     out->mouse_dx = g_mouse_dx;
@@ -529,7 +526,6 @@ void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {
         }
         if (g_tex) {
             SDL_UpdateTexture(g_tex, NULL, rgba, w * 4);
-            SDL_RenderClear(g_ren);
             SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
             SDL_RenderPresent(g_ren);
         }

@@ -346,20 +346,61 @@ static void upload_surface_to_hal(RecompCpu *cpu, uint32_t surf) {
 }
 
 static volatile uint32_t g_pending_present_surf = 0;
+static volatile int      g_primary_dirty = 0;
+static volatile uint32_t g_last_present_ms = 0;
+static uint32_t          g_blt_count = 0;
+static uint32_t          g_present_count = 0;
+static uint32_t          g_perf_last_ms = 0;
 
-static void present_surface_or_defer(RecompCpu *cpu, uint32_t surf) {
+static void flush_primary_present(RecompCpu *cpu, uint32_t surf) {
+    if (!surf) return;
     if (!g_gl_main_thread_set) {
         g_gl_main_thread = pthread_self();
         g_gl_main_thread_set = 1;
     }
     if (!pthread_equal(pthread_self(), g_gl_main_thread)) {
-        /* Background movie thread (EA TGQ decoder): defer GL upload/swap to main thread */
         g_pending_present_surf = surf;
+        g_primary_dirty = 1;
         return;
+    }
+    g_primary_dirty = 0;
+    uint32_t now = hal_get_time_ms();
+    g_last_present_ms = now;
+    g_present_count++;
+    if (g_perf_last_ms == 0) g_perf_last_ms = now;
+    else if ((uint32_t)(now - g_perf_last_ms) >= 2000u) {
+        uint32_t dt = now - g_perf_last_ms;
+        fprintf(stderr, "[perf] %.1f presents/s, %.1f primary-ops/s (dt=%ums)\n",
+                (double)g_present_count * 1000.0 / (double)dt,
+                (double)g_blt_count * 1000.0 / (double)dt, dt);
+        g_present_count = 0;
+        g_blt_count = 0;
+        g_perf_last_ms = now;
     }
     upload_surface_to_hal(cpu, surf);
     hal_draw_backbuffer_2d(mem_r32(cpu, surf + 68));
     if (hal_present()) { cpu->halted = 1; cpu->exit_code = 0; }
+}
+
+static void mark_primary_dirty(RecompCpu *cpu, uint32_t surf) {
+    g_blt_count++;
+    g_primary_dirty = 1;
+    if (!g_gl_main_thread_set) {
+        g_gl_main_thread = pthread_self();
+        g_gl_main_thread_set = 1;
+    }
+    if (!pthread_equal(pthread_self(), g_gl_main_thread)) {
+        g_pending_present_surf = surf;
+        return;
+    }
+    uint32_t now = hal_get_time_ms();
+    if ((uint32_t)(now - g_last_present_ms) >= 16u) {
+        flush_primary_present(cpu, surf);
+    }
+}
+
+static void present_surface_or_defer(RecompCpu *cpu, uint32_t surf) {
+    flush_primary_present(cpu, surf);
 }
 
 void recomp_com_present_pending(RecompCpu *cpu) {
@@ -367,9 +408,14 @@ void recomp_com_present_pending(RecompCpu *cpu) {
     uint32_t surf = g_pending_present_surf;
     if (surf) {
         g_pending_present_surf = 0;
-        upload_surface_to_hal(cpu, surf);
-        hal_draw_backbuffer_2d(mem_r32(cpu, surf + 68));
-        if (hal_present()) { cpu->halted = 1; cpu->exit_code = 0; }
+        flush_primary_present(cpu, surf);
+        return;
+    }
+    if (g_primary_dirty && g_primary_surf) {
+        uint32_t now = hal_get_time_ms();
+        if ((uint32_t)(now - g_last_present_ms) >= 15u) {
+            flush_primary_present(cpu, g_primary_surf);
+        }
     }
 }
 
@@ -1106,7 +1152,7 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                     }
                 }
                 if (self == g_primary_surf) {
-                    present_surface_or_defer(cpu, self);
+                    mark_primary_dirty(cpu, self);
                 }
                 stdcall_ret(cpu, 6, 0); return;
             }
@@ -1120,7 +1166,7 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                 int sh = srcrc ? ((int)mem_r32(cpu, srcrc + 12) - sy) : 0;
                 if (src) blit_surface_rect(cpu, self, dx, dy, src, sx, sy, sw, sh, (trans & 0x1u) != 0);
                 if (self == g_primary_surf) {
-                    present_surface_or_defer(cpu, self);
+                    mark_primary_dirty(cpu, self);
                 }
                 stdcall_ret(cpu, 6, 0); return;
             }
@@ -1217,9 +1263,6 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                     mem_w32(cpu, self + 72, 1u);
                     mem_w32(cpu, self + 76, mem_r32(cpu, pkey + 0));
                     mem_w32(cpu, self + 80, mem_r32(cpu, pkey + 4));
-#ifndef __PS4__
-                    upload_surface_to_hal(cpu, self);
-#endif
                 } else {
                     mem_w32(cpu, self + 72, 0u);
                 }
@@ -1238,13 +1281,8 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
             }
             case 32: { /* Unlock(this, rc) */
                 if (self == g_primary_surf) {
-                    present_surface_or_defer(cpu, self);
+                    mark_primary_dirty(cpu, self);
                 }
-#ifndef __PS4__
-                else if (!g_gl_main_thread_set || pthread_equal(pthread_self(), g_gl_main_thread)) {
-                    upload_surface_to_hal(cpu, self);
-                }
-#endif
                 stdcall_ret(cpu, 2, 0); return;
             }
             case 36: {
@@ -1286,12 +1324,7 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                         g_dd_palette[start + i][3] = 255;
                     }
                     if (g_primary_surf) {
-                        upload_surface_to_hal(cpu, g_primary_surf);
-                        hal_draw_backbuffer_2d(mem_r32(cpu, g_primary_surf + 68));
-                        if (hal_present()) {
-                            cpu->halted = 1;
-                            cpu->exit_code = 0;
-                        }
+                        mark_primary_dirty(cpu, g_primary_surf);
                     }
                 }
                 stdcall_ret(cpu, 5, 0); return;
