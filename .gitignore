@@ -1,1 +1,17 @@
+# Zero-Copyright Policy: never commit copyrighted game data, binaries, or lifted code
 data/
+extracted/
+generated/
+build/
+build-wayland/
+build-ps4/
+build-eutherport/
+frames/
+vk-pipelines.bin
+*.o
+*.pkg
+*.bin
+*.cue
+*.exe
+*.dll
+__pycache__/

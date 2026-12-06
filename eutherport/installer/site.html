@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>EutherPort · Submarine Titans PS4</title>
+<style>
+  :root {
+    --bg: #030e1c;
+    --card: rgba(5, 22, 40, 0.88);
+    --border: rgba(56, 214, 245, 0.35);
+    --accent: #3ef0ff;
+    --accent2: #58ffb8;
+    --text: #e6f8ff;
+    --muted: #8ec5d9;
+    --danger: #ff6b7a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg) url('/build/bg.jpg') center/cover fixed no-repeat;
+    overflow-x: hidden;
+  }
+  #fx { position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.55; }
+  .wrap { position: relative; z-index: 1; max-width: 920px; margin: 0 auto; padding: 24px 18px 48px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img { width: 68px; height: 68px; border-radius: 14px; border: 2px solid var(--accent); box-shadow: 0 0 22px rgba(62,240,255,0.35); }
+  .brand h1 { margin: 0; font-size: 1.55rem; letter-spacing: 0.04em; color: var(--accent); text-shadow: 0 0 18px rgba(62,240,255,0.4); }
+  .brand p { margin: 3px 0 0; font-size: 0.88rem; color: var(--muted); }
+  .controls { display: flex; align-items: center; gap: 10px; }
+  .btn, button {
+    background: rgba(12, 48, 78, 0.85); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 14px; font-weight: 600; cursor: pointer;
+    transition: transform .12s, border-color .15s, background .15s;
+  }
+  .btn:hover, button:hover { border-color: var(--accent); background: rgba(20, 76, 118, 0.92); transform: translateY(-1px); }
+  .btn.primary { background: linear-gradient(135deg, #0b7ea8, #14b8c4); color: #02131f; border-color: var(--accent); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 20px 22px; margin-bottom: 16px; backdrop-filter: blur(10px);
+    box-shadow: 0 14px 40px rgba(0,0,0,0.45);
+  }
+  .eq-row { display: flex; align-items: center; gap: 12px; }
+  #eq { width: 150px; height: 34px; border-radius: 8px; background: rgba(2,14,26,0.7); border: 1px solid rgba(62,240,255,0.22); }
+  .drop {
+    border: 2px dashed rgba(62,240,255,0.45); border-radius: 14px; padding: 24px; text-align: center;
+    background: rgba(4, 24, 44, 0.55); transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent2); background: rgba(10, 56, 86, 0.72); }
+  .pickers { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .bar-wrap { height: 14px; border-radius: 99px; background: rgba(2, 14, 28, 0.9); border: 1px solid var(--border); overflow: hidden; margin: 12px 0 8px; }
+  .bar { height: 100%; width: 0%; background: linear-gradient(90deg, #17a4d6, #3ef0ff, #58ffb8); transition: width .2s; }
+  .log {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;
+    background: rgba(2, 10, 20, 0.85); border: 1px solid rgba(62,240,255,0.2);
+    border-radius: 10px; padding: 12px; height: 220px; overflow-y: auto; white-space: pre-wrap; color: #b8e8f5;
+  }
+  .status { font-weight: 700; color: var(--accent2); }
+  .err { color: var(--danger); font-weight: 700; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 0.75rem; background: rgba(62,240,255,0.16); border: 1px solid var(--border); color: var(--accent); }
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <img src="/build/art.png" alt="Submarine Titans PS4"/>
+      <div>
+        <h1>EutherPort · Submarine Titans</h1>
+        <p id="sub">Zero-Copyright PS4 Installer · EPRT00006 → SUBT00001</p>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="eq-row">
+        <canvas id="eq" width="150" height="34"></canvas>
+        <button id="musicBtn" type="button">▶ Musik</button>
+      </div>
+      <button id="langBtn" type="button">SV / EN</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="badge">ZERO-COPYRIGHT · PURE WASM PIPELINE</span>
+    <p id="intro" style="margin:10px 0 14px;line-height:1.5;color:var(--muted)"></p>
+    <div id="drop" class="drop">
+      <div id="dropTxt" style="font-size:1.05rem;font-weight:600"></div>
+      <div class="pickers">
+        <label class="btn primary"><span id="btnIso"></span><input id="isoInput" type="file" accept=".bin,.iso,.img" hidden/></label>
+        <label class="btn"><span id="btnDir"></span><input id="dirInput" type="file" webkitdirectory directory multiple hidden/></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div id="phase" class="status"></div>
+      <div id="pct" style="font-family:monospace;color:var(--accent)">0%</div>
+    </div>
+    <div class="bar-wrap"><div id="bar" class="bar"></div></div>
+    <div id="log" class="log"></div>
+  </div>
+</div>
+
+<audio id="bgm" src="/build/music.ogg" loop preload="auto"></audio>
+<script src="/build/iso_st.js"></script>
+<script>
+const I18N = {
+  sv: {
+    sub: 'Zero-Copyright PS4-installer · EPRT00006 → SUBT00001',
+    intro: 'Välj din lagliga Submarine Titans CD-avbild (.bin eller .iso) eller en installerad spelmapp. All lyftning (python.wasm), kompilering (wasm-clang) och länkning (wasm-ld + create-fself) sker lokalt i webbläsaren och skickas direkt till din PS4.',
+    drop: 'Släpp Submarine Titans (USA).bin / .iso här — eller välj nedan:',
+    btnIso: 'Välj .BIN / .ISO-skiva',
+    btnDir: 'Välj spelmapp',
+    ready: 'Redo — välj din Submarine Titans-skiva (.bin/.iso) eller spelmapp',
+    play: '▶ Spela musik',
+    pause: '⏸ Pausa musik',
+    reading: 'Läser skivavbild och extraherar ST.exe...',
+    lifting: 'Lyfter ST.exe i python.wasm (14 446 funktioner)...',
+    compiling: 'Kompilerar 17 C99-enheter i wasm-clang...',
+    linking: 'Länkar PS4 eboot.bin (wasm-ld + create-fself)...',
+    uploading: 'Skickar speldata till PS4 (/data/subtitans)...',
+    building: 'Monterar /data/pkg/EutherPort-SubmarineTitans.pkg på PS4...',
+    done: 'KLART! Installera /data/pkg/EutherPort-SubmarineTitans.pkg via GoldHEN Package Installer!',
+  },
+  en: {
+    sub: 'Zero-Copyright PS4 Installer · EPRT00006 → SUBT00001',
+    intro: 'Select your legally owned Submarine Titans CD image (.bin or .iso) or installed game folder. Static lifting (python.wasm), compilation (wasm-clang), and linking (wasm-ld + create-fself) run locally in your browser and stream directly to your PS4.',
+    drop: 'Drop Submarine Titans (USA).bin / .iso here — or choose below:',
+    btnIso: 'Select .BIN / .ISO Disc',
+    btnDir: 'Select Game Folder',
+    ready: 'Ready — select your Submarine Titans disc (.bin/.iso) or game folder',
+    play: '▶ Play Music',
+    pause: '⏸ Pause Music',
+    reading: 'Reading disc image & extracting ST.exe...',
+    lifting: 'Lifting ST.exe in python.wasm (14,446 functions)...',
+    compiling: 'Compiling 17 C99 units in wasm-clang...',
+    linking: 'Linking PS4 eboot.bin (wasm-ld + create-fself)...',
+    uploading: 'Streaming game data to PS4 (/data/subtitans)...',
+    building: 'Assembling /data/pkg/EutherPort-SubmarineTitans.pkg on PS4...',
+    done: 'DONE! Install /data/pkg/EutherPort-SubmarineTitans.pkg via GoldHEN Package Installer!',
+  }
+};
+
+let lang = localStorage.getItem('eutherport_lang') || 'sv';
+if (!I18N[lang]) lang = 'sv';
+const $ = id => document.getElementById(id);
+function t(k) { return I18N[lang][k] || k; }
+function applyLang() {
+  document.documentElement.lang = lang;
+  $('sub').textContent = t('sub');
+  $('intro').textContent = t('intro');
+  $('dropTxt').textContent = t('drop');
+  $('btnIso').textContent = t('btnIso');
+  $('btnDir').textContent = t('btnDir');
+  if (!busy) $('phase').textContent = t('ready');
+  $('musicBtn').textContent = bgm.paused ? t('play') : t('pause');
+}
+$('langBtn').onclick = () => { lang = (lang === 'sv') ? 'en' : 'sv'; localStorage.setItem('eutherport_lang', lang); applyLang(); };
+
+// Underwater sonar + rising bubbles background
+const fx = $('fx'), fctx = fx.getContext('2d');
+const bubbles = Array.from({length: 48}, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.8, v: 0.0005 + Math.random() * 0.0014 }));
+let sonarAngle = 0;
+function drawFx() {
+  if (fx.width !== innerWidth || fx.height !== innerHeight) { fx.width = innerWidth; fx.height = innerHeight; }
+  fctx.clearRect(0, 0, fx.width, fx.height);
+  sonarAngle += 0.012;
+  const cx = fx.width * 0.78, cy = fx.height * 0.36, rad = Math.min(fx.width, fx.height) * 0.32;
+  fctx.strokeStyle = 'rgba(62,240,255,0.14)'; fctx.lineWidth = 1.5;
+  for (let i = 1; i <= 3; i++) { fctx.beginPath(); fctx.arc(cx, cy, rad * i / 3, 0, Math.PI * 2); fctx.stroke(); }
+  fctx.fillStyle = 'rgba(62,240,255,0.08)';
+  fctx.beginPath(); fctx.moveTo(cx, cy); fctx.arc(cx, cy, rad, sonarAngle, sonarAngle + 0.45); fctx.closePath(); fctx.fill();
+  fctx.fillStyle = 'rgba(120,245,255,0.35)';
+  for (const b of bubbles) {
+    b.y -= b.v; if (b.y < -0.02) { b.y = 1.02; b.x = Math.random(); }
+    fctx.beginPath(); fctx.arc(b.x * fx.width, b.y * fx.height, b.r, 0, Math.PI * 2); fctx.fill();
+  }
+  requestAnimationFrame(drawFx);
+}
+requestAnimationFrame(drawFx);
+
+// Audio autoplay + gesture fallback + live Web Audio FFT equalizer
+const bgm = $('bgm'), eqCanvas = $('eq'), eqCtx = eqCanvas.getContext('2d');
+let audioCtx = null, analyser = null, freqData = null;
+function ensureAudioGraph() {
+  if (audioCtx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 64;
+  freqData = new Uint8Array(analyser.frequencyBinCount);
+  const src = audioCtx.createMediaElementSource(bgm);
+  src.connect(analyser);
+  analyser.connect(audioCtx.destination);
+}
+function drawEq() {
+  eqCtx.clearRect(0, 0, eqCanvas.width, eqCanvas.height);
+  if (analyser && !bgm.paused) {
+    analyser.getByteFrequencyData(freqData);
+    const bars = 20, bw = eqCanvas.width / bars;
+    for (let i = 0; i < bars; i++) {
+      const v = freqData[i] / 255;
+      const h = Math.max(2, v * eqCanvas.height);
+      eqCtx.fillStyle = `hsl(${185 - v * 30}, 95%, ${48 + v * 25}%)`;
+      eqCtx.fillRect(i * bw + 1, eqCanvas.height - h, bw - 2, h);
+    }
+  }
+  requestAnimationFrame(drawEq);
+}
+requestAnimationFrame(drawEq);
+
+async function tryStartMusic() {
+  try {
+    ensureAudioGraph();
+    if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
+    await bgm.play();
+    applyLang();
+  } catch (_) {}
+}
+$('musicBtn').onclick = async () => {
+  ensureAudioGraph();
+  if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
+  if (bgm.paused) await bgm.play(); else bgm.pause();
+  applyLang();
+};
+window.addEventListener('load', () => { tryStartMusic(); });
+const unlockOnce = () => { if (bgm.paused) tryStartMusic(); window.removeEventListener('pointerdown', unlockOnce); window.removeEventListener('keydown', unlockOnce); };
+window.addEventListener('pointerdown', unlockOnce);
+window.addEventListener('keydown', unlockOnce);
+
+let busy = false;
+function log(msg) { const el = $('log'); el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; }
+function setProgress(phaseKey, pct) {
+  $('phase').className = 'status';
+  $('phase').textContent = I18N[lang][phaseKey] || phaseKey;
+  $('pct').textContent = Math.round(pct) + '%';
+  $('bar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+}
+
+// IndexedDB .o cache
+function openCacheDb() {
+  return new Promise((res, rej) => {
+    const req = indexedDB.open('eutherport_st_cache_v1', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('objs');
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+async function idbGet(db, key) {
+  return new Promise(res => {
+    const r = db.transaction('objs').objectStore('objs').get(key);
+    r.onsuccess = () => res(r.result || null);
+    r.onerror = () => res(null);
+  });
+}
+async function idbPut(db, key, val) {
+  return new Promise(res => {
+    const tx = db.transaction('objs', 'readwrite');
+    tx.objectStore('objs').put(val, key);
+    tx.oncomplete = () => res();
+    tx.onerror = () => res();
+  });
+}
+
+async function fetchText(u) { const r = await fetch(u); if (!r.ok) throw new Error(`HTTP ${r.status} ${u}`); return r.text(); }
+async function hasRemoteFile(relPath, size) {
+  try {
+    const r = await fetch(`/has?path=${encodeURIComponent(relPath)}&size=${size}`);
+    if (!r.ok) return false;
+    const j = await r.json();
+    return !!j.exists;
+  } catch (_) { return false; }
+}
+async function uploadBytes(relPath, u8) {
+  if (await hasRemoteFile(relPath, u8.byteLength)) {
+    log(`  [skip] ${relPath} (${u8.byteLength} B)`);
+    return;
+  }
+  const r = await fetch(`/upload/file?path=${encodeURIComponent(relPath)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: u8
+  });
+  if (!r.ok) throw new Error(`Upload failed for ${relPath}: HTTP ${r.status}`);
+}
+
+function runWorkerJob(worker, msg, transfer = []) {
+  return new Promise((res, rej) => {
+    const id = Math.random().toString(36).slice(2);
+    const onMsg = ev => {
+      if (ev.data.id !== id) return;
+      worker.removeEventListener('message', onMsg);
+      if (ev.data.ok) res(ev.data); else rej(new Error(ev.data.error));
+    };
+    worker.addEventListener('message', onMsg);
+    worker.postMessage({ ...msg, id }, transfer);
+  });
+}
+
+async function buildAndUpload(exeBytes, uploadDataFn) {
+  busy = true;
+  try {
+    const baseUrl = location.origin;
+    const objLines = (await fetchText('/build/objects.tsv')).trim().split('\n').map(l => l.split(/\s+/));
+    const expectedObjs = Object.fromEntries(objLines.map(([n, sz, sha]) => [n, { size: +sz, sha }]));
+    const [expEbootSz, expEbootSha] = (await fetchText('/build/executable.tsv')).trim().split(/\s+/);
+
+    const db = await openCacheDb();
+    const compiled = {};
+    const missing = [];
+    for (const [objName, exp] of Object.entries(expectedObjs)) {
+      const cached = await idbGet(db, `${objName}:${exp.sha}`);
+      if (cached && cached.byteLength === exp.size) {
+        compiled[objName] = cached;
+      } else {
+        missing.push(objName);
+      }
+    }
+    log(`IndexedDB cache: ${Object.keys(compiled).length}/17 hit, ${missing.length} to build`);
+
+    if (missing.length > 0) {
+      setProgress('lifting', 8);
+      log('Lifting ST.exe in python.wasm...');
+      const liftW = new Worker('/build/worker.js');
+      const { out } = await runWorkerJob(liftW, { type: 'translate', baseUrl, exeBytes: exeBytes.slice() });
+      liftW.terminate();
+      log(`Lifted ${Object.keys(out).length} C99 files`);
+
+      setProgress('compiling', 16);
+      const workers = Array.from({length: Math.min(4, missing.length)}, () => new Worker('/build/worker.js'));
+      let done = 0;
+      const queue = [...missing];
+      await Promise.all(workers.map(async w => {
+        while (queue.length > 0) {
+          const objName = queue.shift();
+          const unit = objName.replace(/\.o$/, '.c');
+          const extraFiles = { 'gen/funcs.h': out['funcs.h'], ['gen/' + unit]: out[unit] };
+          const res = await runWorkerJob(w, { type: 'compile', baseUrl, unit, objName, extraFiles });
+          const exp = expectedObjs[objName];
+          if (res.sha !== exp.sha) throw new Error(`SHA mismatch for ${objName}: got ${res.sha}, expected ${exp.sha}`);
+          compiled[objName] = res.bytes;
+          await idbPut(db, `${objName}:${exp.sha}`, res.bytes);
+          done++;
+          log(`  [ok] ${objName} (${res.bytes.byteLength} B)`);
+          setProgress('compiling', 16 + (done / missing.length) * 44);
+        }
+        w.terminate();
+      }));
+    }
+
+    setProgress('linking', 62);
+    log('Linking eboot.bin in wasm-ld + create-fself...');
+    const linkW = new Worker('/build/worker.js');
+    const { eboot, sha } = await runWorkerJob(linkW, { type: 'link', baseUrl, objects: compiled });
+    linkW.terminate();
+    if (sha !== expEbootSha || eboot.byteLength !== +expEbootSz) {
+      throw new Error(`eboot.bin mismatch: ${eboot.byteLength} ${sha} != ${expEbootSz} ${expEbootSha}`);
+    }
+    log(`Verified eboot.bin (${eboot.byteLength} B, sha256=${sha.slice(0,16)}...)`);
+
+    setProgress('uploading', 70);
+    await uploadDataFn(p => setProgress('uploading', 70 + p * 22));
+
+    setProgress('building', 93);
+    log('Uploading eboot.bin & assembling PS4 fPKG...');
+    const r = await fetch('/upload/eboot.bin', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: eboot
+    });
+    if (!r.ok) throw new Error('PS4 eboot upload failed: HTTP ' + r.status + ' ' + await r.text());
+    setProgress('done', 100);
+    log(t('done'));
+  } catch (e) {
+    $('phase').className = 'err';
+    $('phase').textContent = 'Error: ' + e.message;
+    log('ERROR: ' + e.message);
+  } finally {
+    busy = false;
+  }
+}
+
+async function handleDiscFile(file) {
+  if (busy) return;
+  $('log').textContent = '';
+  setProgress('reading', 2);
+  log(`Opening ${file.name} (${(file.size / 1048576).toFixed(1)} MB)...`);
+  const disc = new SubTitansIso.StreamingDisc(file);
+  await disc.init();
+  const isoFiles = await disc.listIsoFiles();
+  const setupEntry = isoFiles.get('SETUP.DAT');
+  if (!setupEntry) throw new Error('SETUP.DAT not found on disc image');
+  const setupItems = await disc.parseSetupDat(setupEntry);
+  const stExeItem = setupItems.find(x => x.path.toLowerCase() === 'st.exe');
+  if (!stExeItem) throw new Error('ST.exe not found inside SETUP.DAT');
+  const exeBytes = await disc.extractSetupEntry(setupEntry, stExeItem);
+  log(`Extracted ST.exe (${exeBytes.byteLength} B)`);
+
+  await buildAndUpload(exeBytes, async (onProg) => {
+    const cdList = [...isoFiles.values()].filter(e => /^(DATA|SOUND|MUSIC|VIDEO)\//i.test(e.path));
+    const total = setupItems.length + cdList.length;
+    let idx = 0;
+    for (const it of setupItems) {
+      const data = await disc.extractSetupEntry(setupEntry, it);
+      await uploadBytes(it.path, data);
+      idx++; onProg(idx / total);
+    }
+    for (const f of cdList) {
+      const normPath = f.path.replace(/ST_CRE~1\.AVI/i, 'ST_CREDITS.AVI');
+      if (await hasRemoteFile(normPath, f.size)) {
+        log(`  [skip] ${normPath} (${f.size} B)`);
+      } else {
+        log(`  [cd] ${normPath} (${(f.size / 1048576).toFixed(1)} MB)`);
+        const data = await disc.readRange(f.lba, 0, f.size);
+        await uploadBytes(normPath, data);
+      }
+      idx++; onProg(idx / total);
+    }
+  });
+}
+
+async function handleDirFiles(fileList) {
+  if (busy) return;
+  $('log').textContent = '';
+  const files = [...fileList];
+  const stFile = files.find(f => f.name.toLowerCase() === 'st.exe');
+  if (!stFile) { log('ERROR: ST.exe not found in selected folder'); return; }
+  const exeBytes = new Uint8Array(await stFile.arrayBuffer());
+  await buildAndUpload(exeBytes, async (onProg) => {
+    let idx = 0;
+    for (const f of files) {
+      const rel = (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
+      const data = new Uint8Array(await f.arrayBuffer());
+      await uploadBytes(rel, data);
+      idx++; onProg(idx / files.length);
+    }
+  });
+}
+
+$('isoInput').onchange = e => { if (e.target.files[0]) handleDiscFile(e.target.files[0]); };
+$('dirInput').onchange = e => { if (e.target.files.length) handleDirFiles(e.target.files); };
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files[0]) handleDiscFile(e.dataTransfer.files[0]);
+};
+
+applyLang();
+</script>
+</body>
+</html>
