@@ -447,52 +447,11 @@ static void fill_hal_input_state(HalInput *out, int dx, int dy) {
     if (g_vk_down[0x11]) out->keys[0x1D] = 0x80u; /* DIK_LCONTROL (L2) */
 }
 
-/* Analog stick potentiometer glitch filter (ported from Atlantis_JVP_PS4/ps4/pad.c):
- * Suppresses worn DualShock 4 potentiometer dropouts that jump from one direction
- * to the opposite (or briefly dip through center into the opposite direction).
- * Normal reversals resting in deadzone >= 40 ms are instant; direct jumps require
- * 90 ms of sustained opposite input across distinct pad reports. */
+/* Clean, zero-lag analog stick deadzone (no stateful reversal lock) */
 static int ps4_axis_deadzone(int raw) {
     int value = raw - 128;
-    if (abs(value) < 24) return 0;
-    return value > 0 ? (value - 23) : (value + 23);
-}
-
-typedef struct Ps4StickAxis {
-    int      accepted;
-    int      pending;
-    uint64_t timestamp;
-    uint32_t pending_since;
-    uint32_t zero_since;
-} Ps4StickAxis;
-
-static Ps4StickAxis g_stick_lx, g_stick_ly, g_stick_rx, g_stick_ry;
-
-static int ps4_filter_axis(Ps4StickAxis *state, int raw, uint64_t timestamp, uint32_t now) {
-    int value = ps4_axis_deadzone(raw);
-    if (value == 0) {
-        state->pending = 0;
-        state->pending_since = 0;
-        if (!state->zero_since) state->zero_since = now;
-        if ((uint32_t)(now - state->zero_since) >= 40u) state->accepted = 0;
-        return 0;
-    }
-    state->zero_since = 0;
-    if (abs(state->accepted) >= 15 && ((value > 0) != (state->accepted > 0))) {
-        int sign = (value > 0) ? 1 : -1;
-        if (state->pending != sign) {
-            state->pending = sign;
-            state->timestamp = timestamp;
-            state->pending_since = now;
-            return 0;
-        }
-        if (state->timestamp == timestamp || (uint32_t)(now - state->pending_since) < 90u) {
-            return 0;
-        }
-    }
-    state->pending = 0;
-    state->accepted = value;
-    return value;
+    if (abs(value) < 20) return 0;
+    return value > 0 ? (value - 19) : (value + 19);
 }
 
 static int g_pending_di_dx = 0;
@@ -549,26 +508,20 @@ void hal_poll_input(HalInput *out) {
     }
     if (r2_held) g_mouse_mk |= 0x0004u; else g_mouse_mk &= ~0x0004u;
 
-    /* Right Stick (filtered) -> Virtual Mouse Cursor + DirectInput relative deltas */
+    /* Right Stick (clean deadzone) -> Virtual Mouse Cursor + DirectInput relative deltas */
     static float g_sub_dx = 0.0f, g_sub_dy = 0.0f;
     int dx = 0, dy = 0;
-    if (!ok) {
-        memset(&g_stick_lx, 0, sizeof(g_stick_lx));
-        memset(&g_stick_ly, 0, sizeof(g_stick_ly));
-        memset(&g_stick_rx, 0, sizeof(g_stick_rx));
-        memset(&g_stick_ry, 0, sizeof(g_stick_ry));
-    }
     if (ok) {
-        int rx = ps4_filter_axis(&g_stick_rx, pad.rightStick.x, pad.timestamp, now);
-        int ry = ps4_filter_axis(&g_stick_ry, pad.rightStick.y, pad.timestamp, now);
+        int rx = ps4_axis_deadzone(pad.rightStick.x);
+        int ry = ps4_axis_deadzone(pad.rightStick.y);
         float fx = 0.0f, fy = 0.0f;
         if (rx != 0) {
-            float n = (float)abs(rx) / 105.0f;
+            float n = (float)abs(rx) / 108.0f;
             if (n > 1.0f) n = 1.0f;
             fx = (rx < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
         }
         if (ry != 0) {
-            float n = (float)abs(ry) / 105.0f;
+            float n = (float)abs(ry) / 108.0f;
             if (n > 1.0f) n = 1.0f;
             fy = (ry < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
         }
@@ -629,11 +582,11 @@ void hal_poll_input(HalInput *out) {
         recomp_post_win32_msg(0, curr_o ? 0x0204u : 0x0205u, g_mouse_mk, lp);
     }
 
-    /* Left Stick (filtered) AND D-Pad -> Arrow Keys (Camera Pan while keeping cursor in place) */
+    /* Left Stick AND D-Pad -> Arrow Keys (Camera Pan while keeping cursor in place) */
     uint32_t dir_mask = 0;
     if (ok) {
-        int lx = ps4_filter_axis(&g_stick_lx, pad.leftStick.x, pad.timestamp, now);
-        int ly = ps4_filter_axis(&g_stick_ly, pad.leftStick.y, pad.timestamp, now);
+        int lx = ps4_axis_deadzone(pad.leftStick.x);
+        int ly = ps4_axis_deadzone(pad.leftStick.y);
         if (lx < -20 || (b & ORBIS_PAD_BUTTON_LEFT))  dir_mask |= 1u;
         if (ly < -20 || (b & ORBIS_PAD_BUTTON_UP))    dir_mask |= 2u;
         if (lx >  20 || (b & ORBIS_PAD_BUTTON_RIGHT)) dir_mask |= 4u;

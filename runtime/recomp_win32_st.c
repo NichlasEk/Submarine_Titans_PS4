@@ -607,35 +607,16 @@ int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
         if (strcmp(name, "_lread") == 0) { st_stdcall_ret(cpu, 3, 0); return 1; }
         if (strcmp(name, "_lclose") == 0) { st_stdcall_ret(cpu, 1, 0); return 1; }
         if (strcmp(name, "SuspendThread") == 0) {
-            if (!g_st_main_thread_set) {
-                g_st_main_thread = pthread_self();
-                g_st_main_thread_set = 1;
-            }
-            /* Only block if a worker thread suspends itself; never self-deadlock the main thread! */
-            if (!pthread_equal(pthread_self(), g_st_main_thread)) {
-                pthread_mutex_lock(&g_susp_mtx);
-                while (!g_susp_resumed && !cpu->halted) {
-                    struct timespec ts;
-                    clock_gettime(CLOCK_REALTIME, &ts);
-                    ts.tv_nsec += 50000000L;
-                    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
-                    pthread_cond_timedwait(&g_susp_cv, &g_susp_mtx, &ts);
-                }
-                g_susp_resumed = 0;
-                pthread_mutex_unlock(&g_susp_mtx);
-            }
+            /* Never block indefinitely on pthread_cond_timedwait (avoids missed wakeups /
+             * PS4 CLOCK_REALTIME stalls that freeze the voice-briefing streaming thread).
+             * A short 15 ms yield keeps CPU usage near 0% while ensuring streaming buffers
+             * always refill and Stop() cleanly at EOF. */
+            struct timespec ts = { 0, 15000000L };
+            nanosleep(&ts, NULL);
             st_stdcall_ret(cpu, 1, 0);
             return 1;
         }
         if (strcmp(name, "ResumeThread") == 0) {
-            if (!g_st_main_thread_set) {
-                g_st_main_thread = pthread_self();
-                g_st_main_thread_set = 1;
-            }
-            pthread_mutex_lock(&g_susp_mtx);
-            g_susp_resumed = 1;
-            pthread_cond_broadcast(&g_susp_cv);
-            pthread_mutex_unlock(&g_susp_mtx);
             st_stdcall_ret(cpu, 1, 1);
             return 1;
         }

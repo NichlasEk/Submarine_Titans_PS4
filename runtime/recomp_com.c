@@ -1627,9 +1627,18 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                 uint32_t off = arg32(cpu, 1), bytes = arg32(cpu, 2);
                 uint32_t pp1 = arg32(cpu, 3), pb1 = arg32(cpu, 4);
                 uint32_t pp2 = arg32(cpu, 5), pb2 = arg32(cpu, 6);
+                uint32_t lflags = arg32(cpu, 7);
                 uint32_t pcm_va = mem_r32(cpu, self + 20);
                 uint32_t total  = mem_r32(cpu, self + 24);
                 if (total == 0) { stdcall_ret(cpu, 8, 0x80070057u); return; }
+                if (lflags & 1u) { /* DSBLOCK_FROMWRITECURSOR */
+                    uint32_t pos = hal_audio_get_play_pos(hal_id) % total;
+                    off = (total > 2048u) ? ((pos + 2048u) % total) : pos;
+                }
+                if (lflags & 2u) { /* DSBLOCK_ENTIREBUFFER */
+                    off = 0;
+                    bytes = total;
+                }
                 off %= total;
                 if (bytes == 0 || bytes > total) bytes = total;
                 uint32_t b1 = bytes, b2 = 0, p2 = 0;
