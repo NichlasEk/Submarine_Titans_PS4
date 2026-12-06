@@ -243,6 +243,18 @@ static void upload_surface_to_hal(RecompCpu *cpu, uint32_t surf) {
     uint32_t ck_hi  = mem_r32(cpu, surf + 80);
 
 #ifdef __PS4__
+    if (bpp == 8 && (uint64_t)pixels + (uint64_t)h * pitch <= cpu->mem_size) {
+        uint32_t pal_bgra[256];
+        for (int i = 0; i < 256; ++i) {
+            pal_bgra[i] = 0xFF000000u |
+                          ((uint32_t)g_dd_palette[i][0] << 16) |
+                          ((uint32_t)g_dd_palette[i][1] << 8) |
+                          ((uint32_t)g_dd_palette[i][2]);
+        }
+        extern void hal_upload_indexed8(int width, int height, const uint8_t *src, int pitch_bytes, const uint32_t *pal_bgra);
+        hal_upload_indexed8((int)w, (int)h, cpu->mem + pixels, (int)pitch, pal_bgra);
+        return;
+    }
     if (bpp == 16 && rmask == 0xF800u && gmask == 0x07E0u && !has_ck &&
         (uint64_t)pixels + (uint64_t)h * pitch <= cpu->mem_size) {
         extern void hal_upload_rgb565(int width, int height, const uint8_t *src, int pitch_bytes);
@@ -364,22 +376,43 @@ static void flush_primary_present(RecompCpu *cpu, uint32_t surf) {
         return;
     }
     g_primary_dirty = 0;
-    uint32_t now = hal_get_time_ms();
-    g_last_present_ms = now;
+    uint32_t t0 = hal_get_time_ms();
+    g_last_present_ms = t0;
+    upload_surface_to_hal(cpu, surf);
+    uint32_t t1 = hal_get_time_ms();
+    hal_draw_backbuffer_2d(mem_r32(cpu, surf + 68));
+    int quit = hal_present();
+    uint32_t t2 = hal_get_time_ms();
     g_present_count++;
-    if (g_perf_last_ms == 0) g_perf_last_ms = now;
-    else if ((uint32_t)(now - g_perf_last_ms) >= 2000u) {
-        uint32_t dt = now - g_perf_last_ms;
-        fprintf(stderr, "[perf] %.1f presents/s, %.1f primary-ops/s (dt=%ums)\n",
-                (double)g_present_count * 1000.0 / (double)dt,
-                (double)g_blt_count * 1000.0 / (double)dt, dt);
+    static uint32_t s_up_ms = 0, s_pr_ms = 0;
+    s_up_ms += (uint32_t)(t1 - t0);
+    s_pr_ms += (uint32_t)(t2 - t1);
+    if (g_perf_last_ms == 0) g_perf_last_ms = t2;
+    else if ((uint32_t)(t2 - g_perf_last_ms) >= 2000u) {
+        uint32_t dt = t2 - g_perf_last_ms;
+        double fps = (double)g_present_count * 1000.0 / (double)dt;
+        double ops = (double)g_blt_count * 1000.0 / (double)dt;
+        double avg_up = g_present_count ? (double)s_up_ms / (double)g_present_count : 0.0;
+        double avg_pr = g_present_count ? (double)s_pr_ms / (double)g_present_count : 0.0;
+#ifdef __PS4__
+        {
+            extern void ps4_trace(const char *msg);
+            char pm[160];
+            snprintf(pm, sizeof(pm), "[ps4-perf] %.1f fps, %.1f ops/s | up=%.1fms pres=%.1fms (dt=%ums)",
+                     fps, ops, avg_up, avg_pr, dt);
+            ps4_trace(pm);
+        }
+#else
+        fprintf(stderr, "[perf] %.1f presents/s, %.1f primary-ops/s | up=%.1fms pres=%.1fms (dt=%ums)\n",
+                fps, ops, avg_up, avg_pr, dt);
+#endif
         g_present_count = 0;
         g_blt_count = 0;
-        g_perf_last_ms = now;
+        s_up_ms = 0;
+        s_pr_ms = 0;
+        g_perf_last_ms = t2;
     }
-    upload_surface_to_hal(cpu, surf);
-    hal_draw_backbuffer_2d(mem_r32(cpu, surf + 68));
-    if (hal_present()) { cpu->halted = 1; cpu->exit_code = 0; }
+    if (quit) { cpu->halted = 1; cpu->exit_code = 0; }
 }
 
 static void mark_primary_dirty(RecompCpu *cpu, uint32_t surf) {

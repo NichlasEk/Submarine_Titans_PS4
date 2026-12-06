@@ -130,35 +130,41 @@ uint32_t recomp_wait_for_single_object(uint32_t h, uint32_t ms) {
     return ret;
 }
 
-/* Real recursive CriticalSections backed by pthread_mutex */
+/* Real recursive CriticalSections backed by plain pthread_mutex (no pthread_mutexattr_t,
+ * which is 4 bytes in OpenOrbis musl headers vs 8-byte pointer in PS4 libkernel!). */
 #define MAX_WIN32_CS 2048
-static pthread_mutex_t g_cs_pool[MAX_WIN32_CS];
-static uint32_t        g_cs_va[MAX_WIN32_CS];
-static int             g_cs_used[MAX_WIN32_CS];
-static int             g_cs_inited[MAX_WIN32_CS];
+typedef struct ScCritSec {
+    pthread_mutex_t mtx;
+    pthread_t       owner;
+    int             has_owner;
+    int             depth;
+    uint32_t        va;
+    int             used;
+    int             inited;
+} ScCritSec;
+
+static ScCritSec       g_cs_pool[MAX_WIN32_CS];
 static pthread_mutex_t g_cs_alloc_mtx = PTHREAD_MUTEX_INITIALIZER;
 
-static pthread_mutex_t *sc_get_cs(uint32_t cs_va) {
+static ScCritSec *sc_get_cs(uint32_t cs_va) {
     if (!cs_va) return NULL;
     pthread_mutex_lock(&g_cs_alloc_mtx);
     for (int i = 0; i < MAX_WIN32_CS; ++i) {
-        if (g_cs_used[i] && g_cs_va[i] == cs_va) {
+        if (g_cs_pool[i].used && g_cs_pool[i].va == cs_va) {
             pthread_mutex_unlock(&g_cs_alloc_mtx);
             return &g_cs_pool[i];
         }
     }
     for (int i = 0; i < MAX_WIN32_CS; ++i) {
-        if (!g_cs_used[i]) {
-            if (!g_cs_inited[i]) {
-                pthread_mutexattr_t attr;
-                pthread_mutexattr_init(&attr);
-                pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-                pthread_mutex_init(&g_cs_pool[i], &attr);
-                pthread_mutexattr_destroy(&attr);
-                g_cs_inited[i] = 1;
+        if (!g_cs_pool[i].used) {
+            if (!g_cs_pool[i].inited) {
+                pthread_mutex_init(&g_cs_pool[i].mtx, NULL);
+                g_cs_pool[i].inited = 1;
             }
-            g_cs_va[i] = cs_va;
-            g_cs_used[i] = 1;
+            g_cs_pool[i].va = cs_va;
+            g_cs_pool[i].used = 1;
+            g_cs_pool[i].has_owner = 0;
+            g_cs_pool[i].depth = 0;
             pthread_mutex_unlock(&g_cs_alloc_mtx);
             return &g_cs_pool[i];
         }
@@ -167,13 +173,39 @@ static pthread_mutex_t *sc_get_cs(uint32_t cs_va) {
     return NULL;
 }
 
+static void sc_enter_cs(ScCritSec *cs) {
+    if (!cs) return;
+    pthread_t self = pthread_self();
+    if (cs->has_owner && pthread_equal(cs->owner, self)) {
+        cs->depth++;
+        return;
+    }
+    pthread_mutex_lock(&cs->mtx);
+    cs->owner = self;
+    cs->has_owner = 1;
+    cs->depth = 1;
+}
+
+static void sc_leave_cs(ScCritSec *cs) {
+    if (!cs) return;
+    if (cs->depth > 1) {
+        cs->depth--;
+        return;
+    }
+    cs->depth = 0;
+    cs->has_owner = 0;
+    pthread_mutex_unlock(&cs->mtx);
+}
+
 static void sc_free_cs(uint32_t cs_va) {
     if (!cs_va) return;
     pthread_mutex_lock(&g_cs_alloc_mtx);
     for (int i = 0; i < MAX_WIN32_CS; ++i) {
-        if (g_cs_used[i] && g_cs_va[i] == cs_va) {
-            g_cs_used[i] = 0;
-            g_cs_va[i] = 0;
+        if (g_cs_pool[i].used && g_cs_pool[i].va == cs_va) {
+            g_cs_pool[i].used = 0;
+            g_cs_pool[i].va = 0;
+            g_cs_pool[i].has_owner = 0;
+            g_cs_pool[i].depth = 0;
             break;
         }
     }
@@ -538,14 +570,12 @@ int recomp_win32_sc_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
         return 1;
     }
     if (strcmp(name, "EnterCriticalSection") == 0) {
-        pthread_mutex_t *m = sc_get_cs(sc_arg32(cpu, 0));
-        if (m) pthread_mutex_lock(m);
+        sc_enter_cs(sc_get_cs(sc_arg32(cpu, 0)));
         sc_stdcall_ret(cpu, 1, 0);
         return 1;
     }
     if (strcmp(name, "LeaveCriticalSection") == 0) {
-        pthread_mutex_t *m = sc_get_cs(sc_arg32(cpu, 0));
-        if (m) pthread_mutex_unlock(m);
+        sc_leave_cs(sc_get_cs(sc_arg32(cpu, 0)));
         sc_stdcall_ret(cpu, 1, 0);
         return 1;
     }

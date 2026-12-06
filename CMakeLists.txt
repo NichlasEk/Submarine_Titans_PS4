@@ -36,6 +36,15 @@ if(CMAKE_CROSSCOMPILING)
         -Wno-unused-variable
         -Wno-unused-parameter
     )
+    set_source_files_properties(
+        hal/hal_ps4_vk.c
+        runtime/recomp_com.c
+        runtime/recomp_runtime.c
+        runtime/recomp_win32.c
+        runtime/recomp_win32_sc.c
+        runtime/recomp_win32_st.c
+        PROPERTIES COMPILE_OPTIONS "-O2"
+    )
 
     target_link_options(st_recomp PRIVATE
         -fuse-ld=lld
@@ -76,6 +85,15 @@ else()
         -Wno-unused-label
         -Wno-unused-variable
         -Wno-unused-parameter
+    )
+    set_source_files_properties(
+        hal/hal_ps4_vk.c
+        runtime/recomp_com.c
+        runtime/recomp_runtime.c
+        runtime/recomp_win32.c
+        runtime/recomp_win32_sc.c
+        runtime/recomp_win32_st.c
+        PROPERTIES COMPILE_OPTIONS "-O2"
     )
 
     target_link_libraries(st_recomp PRIVATE SDL2::SDL2 m pthread)

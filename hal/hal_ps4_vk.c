@@ -624,6 +624,38 @@ void hal_free_texture_id(uint32_t tex_id) { (void)tex_id; }
 static uint32_t s_rgb565_bgra_lut[65536];
 static int      s_rgb565_bgra_inited = 0;
 
+void hal_upload_indexed8(int width, int height, const uint8_t *src, int pitch_bytes, const uint32_t *pal_bgra) {
+    if (!src || !pal_bgra || width < 320 || height < 200 || pitch_bytes < width) return;
+    if (g_fb_mutex_inited) scePthreadMutexLock(&g_fb_mutex);
+    if (width != g_fb_w || height != g_fb_h || !g_fb) {
+        uint32_t *nb = (uint32_t *)realloc(g_fb, (size_t)width * (size_t)height * 4u);
+        if (!nb) {
+            if (g_fb_mutex_inited) scePthreadMutexUnlock(&g_fb_mutex);
+            return;
+        }
+        g_fb = nb;
+        g_fb_w = width;
+        g_fb_h = height;
+        rebuild_scale_luts(width, height);
+    }
+    for (int y = 0; y < height; ++y) {
+        const uint8_t *srow = src + (size_t)y * (size_t)pitch_bytes;
+        uint32_t *drow = g_fb + (size_t)y * (size_t)width;
+        int x = 0;
+        for (; x + 4 <= width; x += 4) {
+            drow[x + 0] = pal_bgra[srow[x + 0]];
+            drow[x + 1] = pal_bgra[srow[x + 1]];
+            drow[x + 2] = pal_bgra[srow[x + 2]];
+            drow[x + 3] = pal_bgra[srow[x + 3]];
+        }
+        for (; x < width; ++x) {
+            drow[x] = pal_bgra[srow[x]];
+        }
+    }
+    g_fb_dirty = 1;
+    if (g_fb_mutex_inited) scePthreadMutexUnlock(&g_fb_mutex);
+}
+
 void hal_upload_rgb565(int width, int height, const uint8_t *src, int pitch_bytes) {
     if (!src || width < 320 || height < 200 || pitch_bytes < width * 2) return;
     if (!s_rgb565_bgra_inited) {
@@ -784,40 +816,59 @@ int hal_present(void) {
                 }
             }
         } else if (use_43) {
-            /* Crisp 4:3 pillarbox: 1440x1080 centered at x=240..1680 (with scanline dedup) */
+            /* Crisp 4:3 pillarbox: 1440x1080 centered at x=240..1680.
+             * CRITICAL on PS4: VideoOut scanout memory is Write-Combining (WC),
+             * so NEVER read back from dst_base! Scale into L1-cached line_buf and
+             * do strictly write-only sequential memcpy into dst_base. */
+            uint32_t line_buf[1440];
             int prev_sy = -1;
-            uint32_t *prev_drow = NULL;
             for (int y = 0; y < VO_HEIGHT; ++y) {
                 int sy = g_lut_y[y];
                 uint32_t *drow = dst_base + (size_t)y * VO_WIDTH + 240;
-                if (sy == prev_sy && prev_drow) {
-                    memcpy(drow, prev_drow, 1440u * 4u);
-                } else {
+                if (sy != prev_sy) {
                     const uint32_t *srow = g_fb + (size_t)sy * (size_t)sw;
-                    for (int x = 0; x < 1440; ++x) {
-                        drow[x] = srow[g_lut_x43[x]];
+                    if (sw == 800) {
+                        /* Exact 9:5 unrolled 800 -> 1440 horizontal scale in L1 cache */
+                        for (int sx = 0, dx = 0; sx < 800; sx += 5, dx += 9) {
+                            uint32_t p0 = srow[sx + 0];
+                            uint32_t p1 = srow[sx + 1];
+                            uint32_t p2 = srow[sx + 2];
+                            uint32_t p3 = srow[sx + 3];
+                            uint32_t p4 = srow[sx + 4];
+                            line_buf[dx + 0] = p0;
+                            line_buf[dx + 1] = p0;
+                            line_buf[dx + 2] = p1;
+                            line_buf[dx + 3] = p1;
+                            line_buf[dx + 4] = p2;
+                            line_buf[dx + 5] = p3;
+                            line_buf[dx + 6] = p3;
+                            line_buf[dx + 7] = p4;
+                            line_buf[dx + 8] = p4;
+                        }
+                    } else {
+                        for (int x = 0; x < 1440; ++x) {
+                            line_buf[x] = srow[g_lut_x43[x]];
+                        }
                     }
                     prev_sy = sy;
-                    prev_drow = drow;
                 }
+                memcpy(drow, line_buf, 1440u * 4u);
             }
         } else {
-            /* 16:9 widescreen: 1920x1080 (with scanline dedup) */
+            /* 16:9 widescreen: 1920x1080 (L1-cached line_buf, write-only to WC scanout) */
+            uint32_t line_buf[VO_WIDTH];
             int prev_sy = -1;
-            uint32_t *prev_drow = NULL;
             for (int y = 0; y < VO_HEIGHT; ++y) {
                 int sy = g_lut_y[y];
                 uint32_t *drow = dst_base + (size_t)y * VO_WIDTH;
-                if (sy == prev_sy && prev_drow) {
-                    memcpy(drow, prev_drow, (size_t)VO_WIDTH * 4u);
-                } else {
+                if (sy != prev_sy) {
                     const uint32_t *srow = g_fb + (size_t)sy * (size_t)sw;
                     for (int x = 0; x < VO_WIDTH; ++x) {
-                        drow[x] = srow[g_lut_x169[x]];
+                        line_buf[x] = srow[g_lut_x169[x]];
                     }
                     prev_sy = sy;
-                    prev_drow = drow;
                 }
+                memcpy(drow, line_buf, (size_t)VO_WIDTH * 4u);
             }
         }
     }

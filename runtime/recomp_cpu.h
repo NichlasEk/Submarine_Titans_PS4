@@ -114,48 +114,9 @@ static inline void w8_hi(uint32_t *r, uint8_t v)  { *r = (*r & 0xFFFF00FFu) | ((
 static inline void w16(uint32_t *r, uint16_t v)   { *r = (*r & 0xFFFF0000u) | (uint32_t)v; }
 
 /* --------------------------------------------------------------------------
- * Flat memory access helpers (little-endian, unaligned-safe via memcpy)
+ * Flat memory access helpers (little-endian, unaligned-safe via memcpy;
+ * Clang/GCC compiles fixed-size memcpy to a single x86-64 mov instruction)
  * -------------------------------------------------------------------------- */
-#ifdef __PS4__
-/* x86-64 Jaguar supports unaligned loads/stores natively; volatile prevents cross-thread hoisting/UB */
-static inline uint8_t mem_r8(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile uint8_t *)(cpu->mem + addr);
-}
-static inline uint16_t mem_r16(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile uint16_t *)(cpu->mem + addr);
-}
-static inline uint32_t mem_r32(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile uint32_t *)(cpu->mem + addr);
-}
-static inline uint64_t mem_r64(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile uint64_t *)(cpu->mem + addr);
-}
-static inline float mem_rf32(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile float *)(cpu->mem + addr);
-}
-static inline double mem_rf64(const RecompCpu *cpu, uint32_t addr) {
-    return *(const volatile double *)(cpu->mem + addr);
-}
-
-static inline void mem_w8(RecompCpu *cpu, uint32_t addr, uint8_t v) {
-    *(volatile uint8_t *)(cpu->mem + addr) = v;
-}
-static inline void mem_w16(RecompCpu *cpu, uint32_t addr, uint16_t v) {
-    *(volatile uint16_t *)(cpu->mem + addr) = v;
-}
-static inline void mem_w32(RecompCpu *cpu, uint32_t addr, uint32_t v) {
-    *(volatile uint32_t *)(cpu->mem + addr) = v;
-}
-static inline void mem_w64(RecompCpu *cpu, uint32_t addr, uint64_t v) {
-    *(volatile uint64_t *)(cpu->mem + addr) = v;
-}
-static inline void mem_wf32(RecompCpu *cpu, uint32_t addr, float v) {
-    *(volatile float *)(cpu->mem + addr) = v;
-}
-static inline void mem_wf64(RecompCpu *cpu, uint32_t addr, double v) {
-    *(volatile double *)(cpu->mem + addr) = v;
-}
-#else
 static inline uint8_t mem_r8(const RecompCpu *cpu, uint32_t addr) {
     return cpu->mem[addr];
 }
@@ -203,7 +164,6 @@ static inline void mem_wf32(RecompCpu *cpu, uint32_t addr, float v) {
 static inline void mem_wf64(RecompCpu *cpu, uint32_t addr, double v) {
     memcpy(cpu->mem + addr, &v, 8);
 }
-#endif
 
 /* Stack helpers */
 static inline void push32(RecompCpu *cpu, uint32_t v) {

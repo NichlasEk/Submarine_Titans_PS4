@@ -701,11 +701,7 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
         if (!s_dlm_inited) {
             pthread_mutex_lock(&g_heap_mtx);
             if (!s_dlm_inited) {
-                pthread_mutexattr_t a;
-                pthread_mutexattr_init(&a);
-                pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-                pthread_mutex_init(&s_dlm_mtx, &a);
-                pthread_mutexattr_destroy(&a);
+                pthread_mutex_init(&s_dlm_mtx, NULL);
                 for (int k = 0; k < 5; ++k) {
                     size_t lo = 0, hi = g_recomp_dispatch_count;
                     while (lo < hi) {
