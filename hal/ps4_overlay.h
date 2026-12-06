@@ -8,8 +8,9 @@
 static int      g_ovl_open = 0;
 static int      g_ovl_kbd_open = 0;
 static int      g_ovl_cursor = 0;
-static int      g_ovl_aspect_43 = 1;    /* 1 = 4:3 Pillarbox (native SC), 0 = 16:9 Wide */
-static int      g_ovl_cursor_speed = 1; /* 0 = Slow, 1 = Normal, 2 = Fast */
+static int      g_ovl_aspect_43 = 1;       /* 1 = 4:3 Pillarbox (menus), 0 = 16:9 Stretch */
+static int      g_ovl_widescreen_game = 1; /* 1 = True 16:9 (1280x720) in gameplay, 0 = 800x600 */
+static int      g_ovl_cursor_speed = 1;    /* 0 = Slow, 1 = Normal, 2 = Fast */
 
 /* On-screen keyboard state */
 static const char *g_kbd_rows[4] = {
@@ -85,7 +86,7 @@ static void ovl_glyph(char ch, uint8_t rows[7]) {
     }
 }
 
-#define OVL_ITEM_COUNT 10
+#define OVL_ITEM_COUNT 7
 
 static void ovl_handle_input(uint32_t prev, uint32_t curr,
                              uint32_t btn_l3, uint32_t btn_r3,
@@ -181,15 +182,12 @@ static void ovl_handle_input(uint32_t prev, uint32_t curr,
                 g_kbd_preview_len = 0;
                 g_kbd_preview[0] = '\0';
                 break;
-            case 1: ovl_queue_text("Commander\n"); g_ovl_open = 0; break;
-            case 2: g_ovl_aspect_43 = !g_ovl_aspect_43; break;
-            case 3: g_ovl_cursor_speed = (g_ovl_cursor_speed + 1) % 3; break;
-            case 4: ovl_queue_text("\npower overwhelming\n"); g_ovl_open = 0; break;
-            case 5: ovl_queue_text("\nshow me the money\n"); g_ovl_open = 0; break;
-            case 6: ovl_queue_text("\nblack sheep wall\n"); g_ovl_open = 0; break;
-            case 7: ovl_queue_text("\noperation cwal\n"); g_ovl_open = 0; break;
-            case 8: ovl_queue_text("\nthere is no cow level\n"); g_ovl_open = 0; break;
-            case 9: g_ovl_open = 0; break;
+            case 1: ovl_queue_text("Captain\n"); g_ovl_open = 0; break;
+            case 2: g_ovl_widescreen_game = !g_ovl_widescreen_game; break;
+            case 3: g_ovl_aspect_43 = !g_ovl_aspect_43; break;
+            case 4: g_ovl_cursor_speed = (g_ovl_cursor_speed + 1) % 3; break;
+            case 5: ovl_queue_char(0x1B); g_ovl_open = 0; break;
+            case 6: g_ovl_open = 0; break;
         }
     }
 }
@@ -243,27 +241,25 @@ static void ovl_render_menu(OvlRectFn rect) {
     rect(-0.62f, -0.74f, 0.62f, 0.74f, 0.00f, 0.72f, 1.00f, 0.92f); /* Cyan border */
     rect(-0.60f, -0.72f, 0.60f, 0.72f, 0.03f, 0.05f, 0.10f, 0.95f); /* Dark panel */
 
-    ovl_draw_text(rect, -0.52f, -0.64f, 0.0055f, 0.0095f, "STARCRAFT PS4 MENU (L3+R3)", 0.25f, 0.88f, 1.00f, 1.0f);
+    ovl_draw_text(rect, -0.52f, -0.64f, 0.0052f, 0.0095f, "SUBMARINE TITANS PS4 (L3+R3)", 0.25f, 0.88f, 1.00f, 1.0f);
     rect(-0.54f, -0.53f, 0.54f, -0.52f, 0.15f, 0.55f, 0.75f, 0.8f);
 
     const char *speeds[3] = { "SLOW", "NORMAL", "FAST" };
     const char *labels[OVL_ITEM_COUNT];
-    char b2[48], b3[48];
-    snprintf(b2, sizeof(b2), "ASPECT RATIO: %s", g_ovl_aspect_43 ? "4:3 PILLAR" : "16:9 WIDE");
-    snprintf(b3, sizeof(b3), "CURSOR SPEED: %s", speeds[g_ovl_cursor_speed % 3]);
-    labels[0] = "VIRTUAL KEYBOARD (A-Z / 0-9)";
-    labels[1] = "QUICK-TYPE NAME: COMMANDER";
+    char b2[48], b3[48], b4[48];
+    snprintf(b2, sizeof(b2), "GAMEPLAY RES: %s", g_ovl_widescreen_game ? "16:9 (1280X720)" : "4:3 (800X600)");
+    snprintf(b3, sizeof(b3), "MENU ASPECT: %s", g_ovl_aspect_43 ? "4:3 PILLAR" : "16:9 WIDE");
+    snprintf(b4, sizeof(b4), "CURSOR SPEED: %s", speeds[g_ovl_cursor_speed % 3]);
+    labels[0] = "VIRTUAL KEYBOARD (TAP L3)";
+    labels[1] = "QUICK-TYPE NAME: CAPTAIN";
     labels[2] = b2;
     labels[3] = b3;
-    labels[4] = "CHEAT: POWER OVERWHELMING";
-    labels[5] = "CHEAT: SHOW ME THE MONEY";
-    labels[6] = "CHEAT: BLACK SHEEP WALL";
-    labels[7] = "CHEAT: OPERATION CWAL";
-    labels[8] = "CHEAT: THERE IS NO COW LEVEL";
-    labels[9] = "CLOSE MENU";
+    labels[4] = b4;
+    labels[5] = "GAME MENU / SAVE (ESC)";
+    labels[6] = "CLOSE MENU";
 
     for (int i = 0; i < OVL_ITEM_COUNT; ++i) {
-        float y = -0.46f + i * 0.102f;
+        float y = -0.44f + i * 0.132f;
         int sel = (i == g_ovl_cursor);
         if (sel) {
             rect(-0.55f, y - 0.015f, 0.55f, y + 0.072f, 0.08f, 0.35f, 0.55f, 0.88f);
@@ -273,7 +269,7 @@ static void ovl_render_menu(OvlRectFn rect) {
                       sel ? 1.0f : 0.82f, sel ? 0.98f : 0.86f, sel ? 0.80f : 0.92f, 1.0f);
     }
 
-    ovl_draw_text(rect, -0.52f, 0.62f, 0.0040f, 0.0070f, "X: SELECT  O: CLOSE  L2: PRECISION", 0.55f, 0.70f, 0.82f, 1.0f);
+    ovl_draw_text(rect, -0.52f, 0.62f, 0.0038f, 0.0068f, "X:SELECT  O:CLOSE  L3:KEYBOARD  L2:SLOW", 0.55f, 0.70f, 0.82f, 1.0f);
 }
 
 #endif /* RECOMP_PS4_OVERLAY_H */

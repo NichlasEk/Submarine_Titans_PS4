@@ -597,7 +597,16 @@ void hal_upload_texture(uint32_t tex_id, int w, int h, const uint8_t *rgba8) {
 }
 
 void hal_clear(uint32_t flags, uint32_t argb, float z) { (void)flags; (void)argb; (void)z; }
-void hal_set_viewport(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
+void hal_set_viewport(int x, int y, int w, int h) {
+    (void)x; (void)y;
+    if (w > 0 && h > 0) {
+        g_width = w;
+        g_height = h;
+        if (g_win && !g_headless) {
+            SDL_SetWindowSize(g_win, w, h);
+        }
+    }
+}
 void hal_set_texture(int stage, uint32_t tex_id) { (void)stage; (void)tex_id; }
 void hal_set_render_state(uint32_t state, uint32_t value) { (void)state; (void)value; }
 void hal_set_texture_stage_state(int stage, uint32_t type, uint32_t value) { (void)stage; (void)type; (void)value; }

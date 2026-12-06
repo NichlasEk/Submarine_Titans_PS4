@@ -1424,8 +1424,11 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "GetClientRect") == 0 || strcmp(name, "GetWindowRect") == 0) {
         uint32_t rc = arg32(cpu, 1);
         if (rc) {
+            extern void recomp_dd_get_size(uint32_t *w, uint32_t *h);
+            uint32_t w = 800, h = 600;
+            recomp_dd_get_size(&w, &h);
             mem_w32(cpu, rc + 0, 0); mem_w32(cpu, rc + 4, 0);
-            mem_w32(cpu, rc + 8, 800); mem_w32(cpu, rc + 12, 600);
+            mem_w32(cpu, rc + 8, w); mem_w32(cpu, rc + 12, h);
         }
         stdcall_ret(cpu, 2, 1);
         return;

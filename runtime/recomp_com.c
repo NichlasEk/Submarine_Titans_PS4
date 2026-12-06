@@ -510,9 +510,14 @@ static void dispatch_draw(RecompCpu *cpu, uint32_t ptype, uint32_t fvf,
 /* --------------------------------------------------------------------------
  * Win32 COM / DirectDraw / DirectInput factory entry points
  * -------------------------------------------------------------------------- */
-static uint32_t g_dd_width  = 640;
-static uint32_t g_dd_height = 480;
-static uint32_t g_dd_bpp    = 16;
+static uint32_t g_dd_width  = 800;
+static uint32_t g_dd_height = 600;
+static uint32_t g_dd_bpp    = 8;
+
+void recomp_dd_get_size(uint32_t *w, uint32_t *h) {
+    if (w) *w = g_dd_width;
+    if (h) *h = g_dd_height;
+}
 
 uint32_t recomp_ddraw_enumerate_a(RecompCpu *cpu, uint32_t cb, uint32_t ctx) {
     if (cb) {
@@ -821,14 +826,11 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                 uint32_t ctx = arg32(cpu, 3), cb = arg32(cpu, 4);
                 if (cb) {
                     static const uint32_t modes[][3] = {
-                        {400, 300, 16},
-                        {512, 384, 16},
-                        {640, 480, 16}, {640, 480, 32},
-                        {854, 480, 16}, {854, 480, 32},
-                        {800, 600, 16}, {800, 600, 32},
-                        {1024, 768, 16}, {1024, 768, 32},
-                        {1280, 720, 16}, {1280, 720, 32},
-                        {1280, 1024, 16}, {1280, 1024, 32},
+                        {640, 480, 8}, {640, 480, 16}, {640, 480, 32},
+                        {800, 600, 8}, {800, 600, 16}, {800, 600, 32},
+                        {1024, 768, 8}, {1024, 768, 16}, {1024, 768, 32},
+                        {1280, 720, 8}, {1280, 720, 16}, {1280, 720, 32},
+                        {1280, 1024, 8}, {1280, 1024, 16}, {1280, 1024, 32},
                         {1600, 1200, 16}, {1600, 1200, 32},
                     };
                     uint32_t ddsd = recomp_heap_alloc(cpu, 124, 1);

@@ -158,6 +158,10 @@ void hal_set_mouse_pos(int x, int y) {
     g_cursor_y = (float)y;
 }
 
+int hal_ps4_widescreen_enabled(void) {
+    return g_ovl_widescreen_game;
+}
+
 int hal_get_vk_down(uint32_t vk) {
     return (vk < 256u) ? (g_vk_down[vk] != 0) : 0;
 }
@@ -399,7 +403,10 @@ static void pump_ovl_typed_text(void) {
     }
     char c = g_ovl_type_buf[g_ovl_type_pos++];
     g_ovl_type_delay = 1;
-    if (c == '\n') {
+    if (c == 0x1B) {
+        recomp_post_win32_msg(0, 0x0100u, 0x1Bu, 1u);
+        recomp_post_win32_msg(0, 0x0101u, 0x1Bu, 0xC0000001u);
+    } else if (c == '\n') {
         recomp_post_win32_msg(0, 0x0100u, 0x0Du, 1u);
         recomp_post_win32_msg(0, 0x0102u, 0x0Du, 1u);
         recomp_post_win32_msg(0, 0x0101u, 0x0Du, 0xC0000001u);
@@ -797,7 +804,10 @@ int hal_present(void) {
     }
     if (g_fb && sw > 0 && sh > 0) {
         if (!use_43 && sw == 1280 && sh == 720) {
-            /* Ultra-fast exact 3:2 unrolled 720p -> 1080p scaler (zero LUT reads!) */
+            /* Ultra-fast exact 3:2 unrolled 720p -> 1080p scaler using L1-cached
+             * line_buf (write-only to WC VideoOut scanout memory!) */
+            uint32_t line0[VO_WIDTH];
+            uint32_t line1[VO_WIDTH];
             for (int sy = 0; sy < 720; sy += 2) {
                 int dy = (sy >> 1) * 3;
                 const uint32_t *s0 = g_fb + (size_t)sy * 1280u;
@@ -807,13 +817,13 @@ int hal_present(void) {
                 uint32_t *d2 = d1 + VO_WIDTH;
                 for (int sx = 0, dx = 0; sx < 1280; sx += 2, dx += 3) {
                     uint32_t a = s0[sx], b = s0[sx + 1];
-                    d0[dx] = a; d0[dx + 1] = a; d0[dx + 2] = b;
+                    line0[dx] = a; line0[dx + 1] = a; line0[dx + 2] = b;
+                    uint32_t c = s1[sx], d = s1[sx + 1];
+                    line1[dx] = c; line1[dx + 1] = c; line1[dx + 2] = d;
                 }
-                memcpy(d1, d0, (size_t)VO_WIDTH * 4u);
-                for (int sx = 0, dx = 0; sx < 1280; sx += 2, dx += 3) {
-                    uint32_t a = s1[sx], b = s1[sx + 1];
-                    d2[dx] = a; d2[dx + 1] = a; d2[dx + 2] = b;
-                }
+                memcpy(d0, line0, (size_t)VO_WIDTH * 4u);
+                memcpy(d1, line0, (size_t)VO_WIDTH * 4u);
+                memcpy(d2, line1, (size_t)VO_WIDTH * 4u);
             }
         } else if (use_43) {
             /* Crisp 4:3 pillarbox: 1440x1080 centered at x=240..1680.
