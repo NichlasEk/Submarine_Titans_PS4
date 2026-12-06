@@ -49,6 +49,59 @@ static void push_win32_key(uint32_t vk, int down) {
     }
 }
 
+static int g_mouse_locked = 0;
+
+static void set_mouse_lock(int lock) {
+    g_mouse_locked = lock ? 1 : 0;
+    if (g_headless || !g_win) return;
+    SDL_SetRelativeMouseMode(g_mouse_locked ? SDL_TRUE : SDL_FALSE);
+    SDL_ShowCursor(g_mouse_locked ? SDL_DISABLE : SDL_ENABLE);
+    SDL_SetWindowTitle(g_win, g_mouse_locked
+        ? "Submarine Titans (Wayland) [Cursor Locked — R-Ctrl / F10 to release]"
+        : "Submarine Titans (Wayland) [Click window to lock cursor]");
+}
+
+static uint8_t sdl_scancode_to_dik(SDL_Scancode sc) {
+    switch (sc) {
+        case SDL_SCANCODE_ESCAPE: return 0x01;
+        case SDL_SCANCODE_1: return 0x02; case SDL_SCANCODE_2: return 0x03;
+        case SDL_SCANCODE_3: return 0x04; case SDL_SCANCODE_4: return 0x05;
+        case SDL_SCANCODE_5: return 0x06; case SDL_SCANCODE_6: return 0x07;
+        case SDL_SCANCODE_7: return 0x08; case SDL_SCANCODE_8: return 0x09;
+        case SDL_SCANCODE_9: return 0x0A; case SDL_SCANCODE_0: return 0x0B;
+        case SDL_SCANCODE_MINUS: return 0x0C; case SDL_SCANCODE_EQUALS: return 0x0D;
+        case SDL_SCANCODE_BACKSPACE: return 0x0E; case SDL_SCANCODE_TAB: return 0x0F;
+        case SDL_SCANCODE_Q: return 0x10; case SDL_SCANCODE_W: return 0x11;
+        case SDL_SCANCODE_E: return 0x12; case SDL_SCANCODE_R: return 0x13;
+        case SDL_SCANCODE_T: return 0x14; case SDL_SCANCODE_Y: return 0x15;
+        case SDL_SCANCODE_U: return 0x16; case SDL_SCANCODE_I: return 0x17;
+        case SDL_SCANCODE_O: return 0x18; case SDL_SCANCODE_P: return 0x19;
+        case SDL_SCANCODE_RETURN: return 0x1C; case SDL_SCANCODE_LCTRL: return 0x1D;
+        case SDL_SCANCODE_A: return 0x1E; case SDL_SCANCODE_S: return 0x1F;
+        case SDL_SCANCODE_D: return 0x20; case SDL_SCANCODE_F: return 0x21;
+        case SDL_SCANCODE_G: return 0x22; case SDL_SCANCODE_H: return 0x23;
+        case SDL_SCANCODE_J: return 0x24; case SDL_SCANCODE_K: return 0x25;
+        case SDL_SCANCODE_L: return 0x26; case SDL_SCANCODE_LSHIFT: return 0x2A;
+        case SDL_SCANCODE_Z: return 0x2C; case SDL_SCANCODE_X: return 0x2D;
+        case SDL_SCANCODE_C: return 0x2E; case SDL_SCANCODE_V: return 0x2F;
+        case SDL_SCANCODE_B: return 0x30; case SDL_SCANCODE_N: return 0x31;
+        case SDL_SCANCODE_M: return 0x32; case SDL_SCANCODE_RSHIFT: return 0x36;
+        case SDL_SCANCODE_LALT: return 0x38; case SDL_SCANCODE_SPACE: return 0x39;
+        case SDL_SCANCODE_F1: return 0x3B; case SDL_SCANCODE_F2: return 0x3C;
+        case SDL_SCANCODE_F3: return 0x3D; case SDL_SCANCODE_F4: return 0x3E;
+        case SDL_SCANCODE_F5: return 0x3F; case SDL_SCANCODE_F6: return 0x40;
+        case SDL_SCANCODE_F7: return 0x41; case SDL_SCANCODE_F8: return 0x42;
+        case SDL_SCANCODE_F9: return 0x43; case SDL_SCANCODE_F10: return 0x44;
+        case SDL_SCANCODE_F11: return 0x57; case SDL_SCANCODE_F12: return 0x58;
+        case SDL_SCANCODE_HOME: return 0xC7; case SDL_SCANCODE_UP: return 0xC8;
+        case SDL_SCANCODE_PAGEUP: return 0xC9; case SDL_SCANCODE_LEFT: return 0xCB;
+        case SDL_SCANCODE_RIGHT: return 0xCD; case SDL_SCANCODE_END: return 0xCF;
+        case SDL_SCANCODE_DOWN: return 0xD0; case SDL_SCANCODE_PAGEDOWN: return 0xD1;
+        case SDL_SCANCODE_INSERT: return 0xD2; case SDL_SCANCODE_DELETE: return 0xD3;
+        default: return 0;
+    }
+}
+
 static uint32_t sdl_scancode_to_vk(SDL_Scancode sc) {
     if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return 'A' + (uint32_t)(sc - SDL_SCANCODE_A);
     if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return '1' + (uint32_t)(sc - SDL_SCANCODE_1);
@@ -296,17 +349,32 @@ static void pump_sdl_events(void) {
                 }
                 break;
             }
+            case SDL_WINDOWEVENT:
+                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                    set_mouse_lock(0);
+                }
+                break;
             case SDL_KEYDOWN:
             case SDL_KEYUP: {
                 int dn = (ev.type == SDL_KEYDOWN);
+                if (dn && (ev.key.keysym.scancode == SDL_SCANCODE_RCTRL || ev.key.keysym.scancode == SDL_SCANCODE_F10)) {
+                    set_mouse_lock(!g_mouse_locked);
+                    break;
+                }
+                uint8_t dik = sdl_scancode_to_dik(ev.key.keysym.scancode);
+                if (dik) g_dik_state[dik] = dn ? 0x80u : 0x00u;
                 uint32_t vk = sdl_scancode_to_vk(ev.key.keysym.scancode);
                 if (vk) push_win32_key(vk, dn);
                 break;
             }
             case SDL_MOUSEMOTION: {
-                /* Wayland HiDPI-safe scaling using logical SDL_GetWindowSize */
-                g_mouse_x = (ev.motion.x * g_width) / lw;
-                g_mouse_y = (ev.motion.y * g_height) / lh;
+                if (g_mouse_locked) {
+                    g_mouse_x += ev.motion.xrel;
+                    g_mouse_y += ev.motion.yrel;
+                } else {
+                    g_mouse_x = (ev.motion.x * g_width) / lw;
+                    g_mouse_y = (ev.motion.y * g_height) / lh;
+                }
                 if (g_mouse_x < 0) g_mouse_x = 0; if (g_mouse_x >= g_width) g_mouse_x = g_width - 1;
                 if (g_mouse_y < 0) g_mouse_y = 0; if (g_mouse_y >= g_height) g_mouse_y = g_height - 1;
                 g_mouse_dx += ev.motion.xrel;
@@ -318,9 +386,14 @@ static void pump_sdl_events(void) {
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP: {
                 int dn = (ev.type == SDL_MOUSEBUTTONDOWN);
+                if (dn && !g_mouse_locked) {
+                    set_mouse_lock(1);
+                }
                 uint8_t v = dn ? 0x80u : 0x00u;
-                g_mouse_x = (ev.button.x * g_width) / lw;
-                g_mouse_y = (ev.button.y * g_height) / lh;
+                if (!g_mouse_locked) {
+                    g_mouse_x = (ev.button.x * g_width) / lw;
+                    g_mouse_y = (ev.button.y * g_height) / lh;
+                }
                 uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     g_mouse_btn[0] = v;
@@ -394,6 +467,9 @@ static void pump_sdl_events(void) {
 
 void hal_poll_input(HalInput *out) {
     pump_sdl_events();
+    if (getenv("ST_TEST_MOVE")) {
+        if (g_frame_count == 20) { g_mouse_dx += 150; g_mouse_dy += 80; }
+    }
     if (getenv("ST_TEST_CLICK")) {
         if (g_frame_count >= 15 && g_frame_count <= 22) {
             g_mouse_btn[0] = 0x80u;
@@ -404,6 +480,8 @@ void hal_poll_input(HalInput *out) {
             g_dik_state[0x39] = 0;
             g_vk_state[0x20] = 0;
         }
+        if (g_frame_count == 35) { g_mouse_dx += 120; g_mouse_dy += 60; }
+        if (g_frame_count == 45) { g_mouse_dx -= 80;  g_mouse_dy -= 40; }
     }
     if (!out) return;
     memcpy(out->keys, g_dik_state, sizeof(out->keys));
@@ -592,6 +670,13 @@ void hal_audio_play(uint32_t id, int loop) {
     pthread_mutex_lock(&g_audio_mtx);
     g_audio_bufs[id].loop = loop;
     g_audio_bufs[id].playing = 1;
+    static int s_play_logs = 0;
+    if (s_play_logs < 10) {
+        s_play_logs++;
+        fprintf(stderr, "[hal-audio] play id=%u rate=%u ch=%u bits=%u bytes=%u vol=%.2f loop=%d\n",
+                id, g_audio_bufs[id].sample_rate, g_audio_bufs[id].channels,
+                g_audio_bufs[id].bits, g_audio_bufs[id].bytes, g_audio_bufs[id].vol_l, loop);
+    }
     pthread_mutex_unlock(&g_audio_mtx);
 }
 void hal_audio_stop(uint32_t id) {

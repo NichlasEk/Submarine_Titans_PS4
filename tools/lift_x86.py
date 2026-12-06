@@ -1525,6 +1525,35 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
     while queue:
         explore_from(queue.popleft())
 
+    # Pass 3b: MSVC Incremental Linking Thunk (ILT) table (5-byte 0xE9 rel32 jumps at start of .text)
+    for p in pes:
+        img = p["image"]
+        base = p["base"]
+        for c_lo, c_hi in p["code_ranges"]:
+            for start_off in (0, 5):
+                a = c_lo + start_off
+                if a + 40 < c_hi and img[a - base] == 0xE9:
+                    thunks = []
+                    cur = a
+                    while cur + 5 <= c_hi and img[cur - base] == 0xE9:
+                        rel = struct.unpack_from("<i", img, cur - base + 1)[0]
+                        tgt = (cur + 5 + rel) & 0xFFFFFFFF
+                        if not (c_lo <= tgt < c_hi):
+                            break
+                        thunks.append((cur, tgt))
+                        cur += 5
+                    if len(thunks) >= 8:
+                        for th, tgt in thunks:
+                            if th not in funcs:
+                                funcs.add(th)
+                                queue.append(th)
+                            if tgt not in funcs:
+                                funcs.add(tgt)
+                                queue.append(tgt)
+                        break
+    while queue:
+        explore_from(queue.popleft())
+
     sorted_funcs = sorted(funcs)
     print(f"[lift] Discovered {len(sorted_funcs)} functions, {len(visited_global)} instructions, {len(switch_targets)} switch tables ({time.time()-t0:.2f}s)")
 
@@ -1577,6 +1606,12 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
         # Emit C function
         lines = [f"void fn_{faddr:08x}(RecompCpu *cpu) {{"]
         ordered_pcs = sorted(local_ins.keys())
+        for i, pc in enumerate(ordered_pcs):
+            ins = local_ins[pc]
+            if ins.mnemonic not in ("ret", "retn", "jmp", "int3", "ud2"):
+                fall = pc + ins.size
+                if (i + 1 >= len(ordered_pcs) or ordered_pcs[i + 1] != fall) and fall in local_ins:
+                    local_labels.add(fall)
         if ordered_pcs and ordered_pcs[0] != faddr and faddr in local_labels:
             lines.append(f"    goto L_{faddr:08x};")
         for i, pc in enumerate(ordered_pcs):

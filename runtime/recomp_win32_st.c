@@ -6,10 +6,12 @@
 #include "st_font8x8.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 static inline uint32_t st_arg32(RecompCpu *cpu, int idx) {
     return mem_r32(cpu, cpu->esp + 4u + (uint32_t)idx * 4u);
@@ -34,12 +36,14 @@ static inline void st_fpu_push(RecompCpu *cpu, double val) {
 
 static uint32_t st_alloc(RecompCpu *cpu, uint32_t sz) {
     if (sz == 0) sz = 16;
-    uint32_t p = (cpu->heap_cursor + 15u) & ~15u;
-    if (p + sz >= cpu->mem_size) return 0;
-    memset(cpu->mem + p, 0, sz);
-    cpu->heap_cursor = p + sz;
-    return p;
+    return recomp_heap_alloc(cpu, sz, 1);
 }
+
+static pthread_mutex_t g_susp_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  g_susp_cv  = PTHREAD_COND_INITIALIZER;
+static int             g_susp_resumed = 0;
+static pthread_t       g_st_main_thread;
+static int             g_st_main_thread_set = 0;
 
 /* =========================================================================
  * GDI32 DIBSection / Font / Palette minimal state for Submarine Titans
@@ -86,6 +90,10 @@ static void st_dib_put_pixel(RecompCpu *cpu, StDib *d, int x, int y, uint32_t co
 }
 
 int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
+    if (!g_st_main_thread_set) {
+        g_st_main_thread = pthread_self();
+        g_st_main_thread_set = 1;
+    }
     /* ------------------------------------------------------------------
      * d3drm.dll (only 1 function imported by ST.exe!)
      * ------------------------------------------------------------------ */
@@ -252,7 +260,19 @@ int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
             st_stdcall_ret(cpu, 3, 0);
             return 1;
         }
-        if (strcmp(name, "mixerGetControlDetailsA") == 0) { st_stdcall_ret(cpu, 3, 0); return 1; }
+        if (strcmp(name, "mixerGetControlDetailsA") == 0) {
+            uint32_t pmxcd = st_arg32(cpu, 1);
+            if (pmxcd && pmxcd + 24u <= cpu->mem_size) {
+                uint32_t cch = mem_r32(cpu, pmxcd + 8);
+                uint32_t pa  = mem_r32(cpu, pmxcd + 20);
+                if (cch == 0 || cch > 8) cch = 1;
+                if (pa && pa + cch * 4u <= cpu->mem_size) {
+                    for (uint32_t i = 0; i < cch; ++i) mem_w32(cpu, pa + i * 4u, 65535u);
+                }
+            }
+            st_stdcall_ret(cpu, 3, 0);
+            return 1;
+        }
         if (strcmp(name, "mixerSetControlDetails") == 0) { st_stdcall_ret(cpu, 3, 0); return 1; }
         if (strcmp(name, "mciSendCommandA") == 0) { st_stdcall_ret(cpu, 4, 0); return 1; }
         if (strcmp(name, "mciGetErrorStringA") == 0) { st_stdcall_ret(cpu, 3, 0); return 1; }
@@ -318,36 +338,41 @@ int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
         }
         if (strcmp(name, "GetTextMetricsA") == 0) {
             uint32_t tm = st_arg32(cpu, 1);
+            int scale = (g_active_font_h >= 16) ? 2 : 1;
+            int cw = 8 * scale;
+            int ch = 8 * scale + 2;
             if (tm && tm + 56u <= cpu->mem_size) {
                 memset(cpu->mem + tm, 0, 56u);
-                mem_w32(cpu, tm + 0, 14);  /* tmHeight */
-                mem_w32(cpu, tm + 4, 11);  /* tmAscent */
-                mem_w32(cpu, tm + 8, 3);   /* tmDescent */
-                mem_w32(cpu, tm + 20, 7);  /* tmAveCharWidth */
-                mem_w32(cpu, tm + 24, 12); /* tmMaxCharWidth */
-                mem_w32(cpu, tm + 28, 400);/* tmWeight */
-                cpu->mem[tm + 44] = 32;    /* tmFirstChar */
-                cpu->mem[tm + 45] = 255;   /* tmLastChar */
-                cpu->mem[tm + 46] = '?';   /* tmDefaultChar */
-                cpu->mem[tm + 47] = ' ';   /* tmBreakChar */
+                mem_w32(cpu, tm + 0, (uint32_t)ch);     /* tmHeight */
+                mem_w32(cpu, tm + 4, (uint32_t)(ch-2)); /* tmAscent */
+                mem_w32(cpu, tm + 8, 2u);               /* tmDescent */
+                mem_w32(cpu, tm + 20, (uint32_t)cw);    /* tmAveCharWidth */
+                mem_w32(cpu, tm + 24, (uint32_t)cw);    /* tmMaxCharWidth */
+                mem_w32(cpu, tm + 28, 400u);            /* tmWeight */
+                cpu->mem[tm + 44] = 32;
+                cpu->mem[tm + 45] = 255;
+                cpu->mem[tm + 46] = '?';
+                cpu->mem[tm + 47] = ' ';
             }
             st_stdcall_ret(cpu, 2, 1);
             return 1;
         }
         if (strcmp(name, "GetTextExtentPoint32A") == 0) {
             uint32_t c = st_arg32(cpu, 2), sz_va = st_arg32(cpu, 3);
+            int scale = (g_active_font_h >= 16) ? 2 : 1;
             if (sz_va && sz_va + 8u <= cpu->mem_size) {
-                mem_w32(cpu, sz_va + 0, c * 8u);
-                mem_w32(cpu, sz_va + 4, 14u);
+                mem_w32(cpu, sz_va + 0, c * (uint32_t)(8 * scale));
+                mem_w32(cpu, sz_va + 4, (uint32_t)(8 * scale + 2));
             }
             st_stdcall_ret(cpu, 4, 1);
             return 1;
         }
         if (strcmp(name, "GetCharWidth32A") == 0) {
             uint32_t first = st_arg32(cpu, 1), last = st_arg32(cpu, 2), buf = st_arg32(cpu, 3);
+            int scale = (g_active_font_h >= 16) ? 2 : 1;
             if (buf && last >= first && last - first < 512) {
                 for (uint32_t ch = first; ch <= last; ++ch) {
-                    mem_w32(cpu, buf + (ch - first) * 4u, 8u);
+                    mem_w32(cpu, buf + (ch - first) * 4u, (uint32_t)(8 * scale));
                 }
             }
             st_stdcall_ret(cpu, 4, 1);
@@ -355,11 +380,12 @@ int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
         }
         if (strcmp(name, "GetCharABCWidthsA") == 0) {
             uint32_t first = st_arg32(cpu, 1), last = st_arg32(cpu, 2), buf = st_arg32(cpu, 3);
+            int scale = (g_active_font_h >= 16) ? 2 : 1;
             if (buf && last >= first && last - first < 512) {
                 for (uint32_t ch = first; ch <= last; ++ch) {
                     uint32_t off = buf + (ch - first) * 12u;
                     mem_w32(cpu, off + 0, 0);
-                    mem_w32(cpu, off + 4, 8);
+                    mem_w32(cpu, off + 4, (uint32_t)(8 * scale));
                     mem_w32(cpu, off + 8, 0);
                 }
             }
@@ -580,6 +606,42 @@ int recomp_win32_st_dispatch(RecompCpu *cpu, const char *dll, const char *name) 
         if (strcmp(name, "_llseek") == 0) { st_stdcall_ret(cpu, 3, 0xFFFFFFFFu); return 1; }
         if (strcmp(name, "_lread") == 0) { st_stdcall_ret(cpu, 3, 0); return 1; }
         if (strcmp(name, "_lclose") == 0) { st_stdcall_ret(cpu, 1, 0); return 1; }
+        if (strcmp(name, "SuspendThread") == 0) {
+            if (!g_st_main_thread_set) {
+                g_st_main_thread = pthread_self();
+                g_st_main_thread_set = 1;
+            }
+            /* Only block if a worker thread suspends itself; never self-deadlock the main thread! */
+            if (!pthread_equal(pthread_self(), g_st_main_thread)) {
+                pthread_mutex_lock(&g_susp_mtx);
+                while (!g_susp_resumed && !cpu->halted) {
+                    struct timespec ts;
+                    clock_gettime(CLOCK_REALTIME, &ts);
+                    ts.tv_nsec += 50000000L;
+                    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
+                    pthread_cond_timedwait(&g_susp_cv, &g_susp_mtx, &ts);
+                }
+                g_susp_resumed = 0;
+                pthread_mutex_unlock(&g_susp_mtx);
+            }
+            st_stdcall_ret(cpu, 1, 0);
+            return 1;
+        }
+        if (strcmp(name, "ResumeThread") == 0) {
+            if (!g_st_main_thread_set) {
+                g_st_main_thread = pthread_self();
+                g_st_main_thread_set = 1;
+            }
+            pthread_mutex_lock(&g_susp_mtx);
+            g_susp_resumed = 1;
+            pthread_cond_broadcast(&g_susp_cv);
+            pthread_mutex_unlock(&g_susp_mtx);
+            st_stdcall_ret(cpu, 1, 1);
+            return 1;
+        }
+        if (strcmp(name, "TerminateThread") == 0) { st_stdcall_ret(cpu, 2, 1); return 1; }
+        if (strcmp(name, "GetCurrentThread") == 0) { st_stdcall_ret(cpu, 0, 0xFFFFFFFEu); return 1; }
+        if (strcmp(name, "GetThreadPriority") == 0) { st_stdcall_ret(cpu, 1, 0); return 1; }
     }
 
     return 0;
@@ -591,11 +653,9 @@ void sc2_com_call(RecompCpu *cpu, uint32_t addr) { (void)cpu; (void)addr; }
 uint32_t sc2_com_tsf_create(void) { return 0; }
 uint32_t recomp_valloc_record(RecompCpu *cpu, uint32_t sz) {
     if (sz == 0) sz = 0x10000u;
-    uint32_t p = (cpu->heap_cursor + 0xFFFFu) & ~0xFFFFu;
-    if (p + sz >= cpu->mem_size) return 0;
-    memset(cpu->mem + p, 0, sz);
-    cpu->heap_cursor = p + sz;
-    return p;
+    uint32_t raw = recomp_heap_alloc(cpu, sz + 0x10000u, 1);
+    if (!raw) return 0;
+    return (raw + 0xFFFFu) & ~0xFFFFu;
 }
 void recomp_valloc_free(RecompCpu *cpu, uint32_t lpAddr, uint32_t dwSize, uint32_t dwType) {
     (void)cpu; (void)lpAddr; (void)dwSize; (void)dwType;

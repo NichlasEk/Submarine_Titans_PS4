@@ -1425,7 +1425,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         uint32_t rc = arg32(cpu, 1);
         if (rc) {
             mem_w32(cpu, rc + 0, 0); mem_w32(cpu, rc + 4, 0);
-            mem_w32(cpu, rc + 8, 640); mem_w32(cpu, rc + 12, 480);
+            mem_w32(cpu, rc + 8, 800); mem_w32(cpu, rc + 12, 600);
         }
         stdcall_ret(cpu, 2, 1);
         return;
