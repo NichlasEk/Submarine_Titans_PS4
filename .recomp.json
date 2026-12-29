@@ -1,0 +1,25 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Submarine Titans",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "project": "Submarine_Titans_PS4",
+  "status": "released",
+  "targets": [
+    "PS4",
+    "Linux"
+  ],
+  "maintainers": [
+    {
+      "name": "NichlasEk",
+      "link": "https://github.com/NichlasEk"
+    }
+  ],
+  "notes": "EutherPort builds the PS4 package from a BIN or ISO of the PC CD-ROM.",
+  "links": [
+    {
+      "label": "Releases",
+      "url": "https://github.com/NichlasEk/Submarine_Titans_PS4/releases"
+    }
+  ]
+}
